@@ -67,6 +67,8 @@ function build_app_shell(string $role, string $tab, string $appBase, int $curato
             ['tab' => 'teachers', 'href' => $base . 'teachers.php', 'icon' => 'group', 'label' => 'Преподаватели'],
             ['tab' => 'info', 'href' => $base . 'info.php', 'icon' => 'report', 'label' => 'Инфо'],
             ['tab' => 'students', 'href' => $base . 'students.php', 'icon' => 'student', 'label' => 'Студенты'],
+            ['tab' => 'activities', 'href' => $base . 'activities.php', 'icon' => 'activities', 'label' => 'Занятость'],
+            ['tab' => 'backup_merge', 'href' => $base . 'backup_merge.php', 'icon' => 'archive', 'label' => 'Снимок БД'],
             ['tab' => 'promote_groups', 'href' => $base . 'promote_groups.php', 'icon' => 'activities', 'label' => 'Перевод'],
             ['tab' => 'curriculum', 'href' => $base . 'curriculum.php', 'icon' => 'grades', 'label' => 'План'],
         ];
@@ -189,6 +191,7 @@ function build_app_shell(string $role, string $tab, string $appBase, int $curato
                         ['tab' => 'absence_rating', 'href' => $base . 'absence_rating.php', 'icon' => 'rating', 'label' => 'Рейтинг по пропускам'],
                         ['tab' => 'group_attendance', 'href' => $base . 'group_attendance.php', 'icon' => 'attendance', 'label' => 'Пропуски'],
                         ['tab' => 'daily_attendance', 'href' => $base . 'daily_attendance.php', 'icon' => 'attendance', 'label' => 'Пропуски по дням'],
+                        ['tab' => 'weekday_attendance', 'href' => $base . 'weekday_attendance.php', 'icon' => 'attendance', 'label' => 'По дням недели'],
                     ],
                 ],
                 [

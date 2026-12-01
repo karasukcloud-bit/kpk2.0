@@ -523,6 +523,339 @@ function backup_merge_apply_students_for_group(PDO $bak, int $liveGroupId): arra
 }
 
 /**
+ * Превью пропусков группы из снимка (без записи в live).
+ *
+ * @return array{
+ *   from_date: string,
+ *   to_date_exclusive: string,
+ *   days: int,
+ *   entries: int,
+ *   excused: int,
+ *   unexcused: int,
+ *   to_import: int,
+ *   already_in_live: int,
+ *   no_backup_data: int,
+ *   rows: list<array<string,mixed>>,
+ *   day_rows: list<array<string,mixed>>
+ * }
+ */
+function backup_merge_attendance_preview_for_group(
+    PDO $bak,
+    int $liveGroupId,
+    string $fromDate = '2026-09-01',
+    string $toDateExclusive = '2026-11-01'
+): array {
+    $empty = [
+        'from_date' => $fromDate,
+        'to_date_exclusive' => $toDateExclusive,
+        'days' => 0,
+        'entries' => 0,
+        'excused' => 0,
+        'unexcused' => 0,
+        'to_import' => 0,
+        'already_in_live' => 0,
+        'no_backup_data' => 0,
+        'rows' => [],
+        'day_rows' => [],
+    ];
+
+    $stmt = db()->prepare('SELECT id, number FROM study_groups WHERE id = ?');
+    $stmt->execute([$liveGroupId]);
+    $liveGroup = $stmt->fetch();
+    if (!$liveGroup) {
+        return $empty;
+    }
+
+    $stmt = $bak->prepare('SELECT id, number FROM study_groups WHERE number = ?');
+    $stmt->execute([(string) $liveGroup['number']]);
+    $bakGroup = $stmt->fetch();
+    if (!$bakGroup) {
+        return $empty;
+    }
+
+    $liveStudents = backup_merge_live_students_in_group($liveGroupId);
+    $bakStudents = backup_merge_backup_students_in_group($bak, (int) $bakGroup['id']);
+    $match = backup_merge_match_students($liveStudents, $bakStudents);
+    $bakToLive = [];
+    $liveNames = [];
+    foreach ($match['matches'] as $pair) {
+        $bakId = (int) $pair['backup']['id'];
+        $liveId = (int) $pair['live']['id'];
+        $bakToLive[$bakId] = $liveId;
+        $liveNames[$liveId] = (string) $pair['live']['full_name'];
+    }
+
+    $dayStmt = $bak->prepare(
+        'SELECT id, attendance_date, academic_year
+         FROM attendance_days
+         WHERE group_id = ?
+           AND attendance_date >= ?
+           AND attendance_date < ?
+         ORDER BY attendance_date'
+    );
+    $dayStmt->execute([(int) $bakGroup['id'], $fromDate, $toDateExclusive]);
+    $bakDays = $dayStmt->fetchAll();
+
+    $entriesStmt = $bak->prepare(
+        'SELECT ae.student_id, ae.student_name, ae.excused_lessons, ae.unexcused_lessons,
+                ae.reason_id, ar.name AS reason_name
+         FROM attendance_entries ae
+         LEFT JOIN attendance_reasons ar ON ar.id = ae.reason_id
+         WHERE ae.attendance_day_id = ?'
+    );
+
+    $findLiveDay = db()->prepare(
+        'SELECT id FROM attendance_days
+         WHERE group_id = ? AND attendance_date = ? AND academic_year = ?'
+    );
+    $liveEntryExists = db()->prepare(
+        'SELECT id FROM attendance_entries WHERE attendance_day_id = ? AND student_id = ?'
+    );
+
+    $byStudent = [];
+    foreach ($match['matches'] as $pair) {
+        $bakId = (int) $pair['backup']['id'];
+        $liveId = (int) $pair['live']['id'];
+        $byStudent[$bakId] = [
+            'live_id' => $liveId,
+            'backup_id' => $bakId,
+            'live_name' => (string) $pair['live']['full_name'],
+            'backup_name' => (string) $pair['backup']['full_name'],
+            'days' => 0,
+            'entries' => 0,
+            'excused' => 0,
+            'unexcused' => 0,
+            'to_import' => 0,
+            'already' => 0,
+        ];
+    }
+
+    $dayRows = [];
+    $totalEntries = 0;
+    $totalExcused = 0;
+    $totalUnexcused = 0;
+    $totalToImport = 0;
+    $totalAlready = 0;
+
+    foreach ($bakDays as $bakDay) {
+        $findLiveDay->execute([
+            $liveGroupId,
+            $bakDay['attendance_date'],
+            $bakDay['academic_year'],
+        ]);
+        $liveDayId = $findLiveDay->fetchColumn();
+        $liveDayId = $liveDayId === false ? 0 : (int) $liveDayId;
+
+        $entriesStmt->execute([(int) $bakDay['id']]);
+        $dayEntries = [];
+        foreach ($entriesStmt->fetchAll() as $entry) {
+            $bakStudentId = (int) ($entry['student_id'] ?? 0);
+            $excused = (int) ($entry['excused_lessons'] ?? 0);
+            $unexcused = (int) ($entry['unexcused_lessons'] ?? 0);
+            if ($excused <= 0 && $unexcused <= 0) {
+                continue;
+            }
+
+            $totalEntries++;
+            $totalExcused += $excused;
+            $totalUnexcused += $unexcused;
+
+            $liveId = $bakToLive[$bakStudentId] ?? 0;
+            $inLive = false;
+            if ($liveId > 0 && $liveDayId > 0) {
+                $liveEntryExists->execute([$liveDayId, $liveId]);
+                $inLive = $liveEntryExists->fetchColumn() !== false;
+            }
+            if ($inLive) {
+                $totalAlready++;
+            } elseif ($liveId > 0) {
+                $totalToImport++;
+            }
+
+            if (isset($byStudent[$bakStudentId])) {
+                $byStudent[$bakStudentId]['days']++;
+                $byStudent[$bakStudentId]['entries']++;
+                $byStudent[$bakStudentId]['excused'] += $excused;
+                $byStudent[$bakStudentId]['unexcused'] += $unexcused;
+                if ($inLive) {
+                    $byStudent[$bakStudentId]['already']++;
+                } elseif ($liveId > 0) {
+                    $byStudent[$bakStudentId]['to_import']++;
+                }
+            }
+
+            $dayEntries[] = [
+                'backup_student_id' => $bakStudentId,
+                'live_student_id' => $liveId,
+                'name' => $liveId > 0
+                    ? ($liveNames[$liveId] ?? (string) ($entry['student_name'] ?? ''))
+                    : (string) ($entry['student_name'] ?? ''),
+                'excused' => $excused,
+                'unexcused' => $unexcused,
+                'reason_name' => (string) ($entry['reason_name'] ?? ''),
+                'in_live' => $inLive,
+                'matched' => $liveId > 0,
+            ];
+        }
+
+        $dayRows[] = [
+            'backup_day_id' => (int) $bakDay['id'],
+            'attendance_date' => (string) $bakDay['attendance_date'],
+            'academic_year' => (string) $bakDay['academic_year'],
+            'entries_count' => count($dayEntries),
+            'in_live' => $liveDayId > 0,
+            'entries' => $dayEntries,
+        ];
+    }
+
+    $rows = [];
+    $studentsToImport = 0;
+    $studentsAlready = 0;
+    $studentsNoData = 0;
+    foreach ($byStudent as $row) {
+        if ($row['entries'] === 0) {
+            $status = 'no_backup';
+            $studentsNoData++;
+        } elseif ($row['to_import'] > 0) {
+            $status = 'import';
+            $studentsToImport++;
+        } else {
+            $status = 'already';
+            $studentsAlready++;
+        }
+        $row['status'] = $status;
+        $rows[] = $row;
+    }
+
+    return [
+        'from_date' => $fromDate,
+        'to_date_exclusive' => $toDateExclusive,
+        'days' => count($bakDays),
+        'entries' => $totalEntries,
+        'excused' => $totalExcused,
+        'unexcused' => $totalUnexcused,
+        'to_import' => $totalToImport,
+        'already_in_live' => $totalAlready,
+        'no_backup_data' => $studentsNoData,
+        'students_to_import' => $studentsToImport,
+        'students_already' => $studentsAlready,
+        'rows' => $rows,
+        'day_rows' => $dayRows,
+    ];
+}
+
+/**
+ * Пропуски группы только из снимка (просмотр без live).
+ *
+ * @return array{
+ *   group: ?array,
+ *   from_date: string,
+ *   to_date_exclusive: string,
+ *   days: int,
+ *   entries: int,
+ *   excused: int,
+ *   unexcused: int,
+ *   day_rows: list<array<string,mixed>>,
+ *   students: list<array<string,mixed>>
+ * }
+ */
+function backup_merge_backup_attendance_sheet(
+    PDO $bak,
+    int $backupGroupId,
+    string $fromDate = '2026-09-01',
+    string $toDateExclusive = '2026-11-01'
+): array {
+    $stmt = $bak->prepare('SELECT id, number, course FROM study_groups WHERE id = ?');
+    $stmt->execute([$backupGroupId]);
+    $group = $stmt->fetch() ?: null;
+
+    $dayStmt = $bak->prepare(
+        'SELECT id, attendance_date, academic_year
+         FROM attendance_days
+         WHERE group_id = ?
+           AND attendance_date >= ?
+           AND attendance_date < ?
+         ORDER BY attendance_date'
+    );
+    $dayStmt->execute([$backupGroupId, $fromDate, $toDateExclusive]);
+    $bakDays = $dayStmt->fetchAll();
+
+    $entriesStmt = $bak->prepare(
+        'SELECT ae.student_id, ae.student_name, ae.excused_lessons, ae.unexcused_lessons,
+                ae.reason_id, ar.name AS reason_name
+         FROM attendance_entries ae
+         LEFT JOIN attendance_reasons ar ON ar.id = ae.reason_id
+         WHERE ae.attendance_day_id = ?
+         ORDER BY ae.student_name'
+    );
+
+    $students = backup_merge_backup_students_in_group($bak, $backupGroupId);
+    $byStudent = [];
+    foreach ($students as $student) {
+        $id = (int) $student['id'];
+        $byStudent[$id] = [
+            'backup_id' => $id,
+            'full_name' => (string) $student['full_name'],
+            'days' => 0,
+            'excused' => 0,
+            'unexcused' => 0,
+        ];
+    }
+
+    $dayRows = [];
+    $totalEntries = 0;
+    $totalExcused = 0;
+    $totalUnexcused = 0;
+
+    foreach ($bakDays as $bakDay) {
+        $entriesStmt->execute([(int) $bakDay['id']]);
+        $dayEntries = [];
+        foreach ($entriesStmt->fetchAll() as $entry) {
+            $excused = (int) ($entry['excused_lessons'] ?? 0);
+            $unexcused = (int) ($entry['unexcused_lessons'] ?? 0);
+            if ($excused <= 0 && $unexcused <= 0) {
+                continue;
+            }
+            $bakStudentId = (int) ($entry['student_id'] ?? 0);
+            $totalEntries++;
+            $totalExcused += $excused;
+            $totalUnexcused += $unexcused;
+            if (isset($byStudent[$bakStudentId])) {
+                $byStudent[$bakStudentId]['days']++;
+                $byStudent[$bakStudentId]['excused'] += $excused;
+                $byStudent[$bakStudentId]['unexcused'] += $unexcused;
+            }
+            $dayEntries[] = [
+                'backup_student_id' => $bakStudentId,
+                'name' => (string) ($entry['student_name'] ?? ''),
+                'excused' => $excused,
+                'unexcused' => $unexcused,
+                'reason_name' => (string) ($entry['reason_name'] ?? ''),
+            ];
+        }
+        $dayRows[] = [
+            'backup_day_id' => (int) $bakDay['id'],
+            'attendance_date' => (string) $bakDay['attendance_date'],
+            'academic_year' => (string) $bakDay['academic_year'],
+            'entries_count' => count($dayEntries),
+            'entries' => $dayEntries,
+        ];
+    }
+
+    return [
+        'group' => $group,
+        'from_date' => $fromDate,
+        'to_date_exclusive' => $toDateExclusive,
+        'days' => count($bakDays),
+        'entries' => $totalEntries,
+        'excused' => $totalExcused,
+        'unexcused' => $totalUnexcused,
+        'day_rows' => $dayRows,
+        'students' => array_values($byStudent),
+    ];
+}
+
+/**
  * Импорт пропусков сен–окт из снимка в live для одной группы (по ФИО).
  *
  * @return array{success:bool,error?:string,days:int,entries:int,skipped_entries:int}

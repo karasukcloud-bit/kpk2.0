@@ -183,8 +183,12 @@ if ($bak && $groupNumber !== '') {
     }
 }
 
-$journalPreview = ($bak && $liveGroupId && $backupGroupId && $detail !== null && $liveStudentId <= 0 && $backupStudentId <= 0)
+$showGroupTools = $bak && $liveGroupId && $backupGroupId && $detail !== null && $liveStudentId <= 0 && $backupStudentId <= 0;
+$journalPreview = $showGroupTools
     ? backup_merge_journal_preview_for_group($bak, (int) $liveGroupId)
+    : null;
+$attendancePreview = $showGroupTools
+    ? backup_merge_attendance_preview_for_group($bak, (int) $liveGroupId)
     : null;
 
 $viewLive = $liveStudentId > 0 ? get_student_by_id($liveStudentId) : null;
@@ -479,8 +483,14 @@ if ($backupStudentId > 0) {
                     <input type="hidden" name="group" value="<?= e($groupNumber) ?>">
                     <input type="hidden" name="live_group_id" value="<?= (int) $liveGroupId ?>">
                     <input type="hidden" name="action" value="apply_attendance">
-                    <button type="submit" class="btn">Импорт пропусков сен–окт</button>
+                    <button type="submit" class="btn"<?= ($attendancePreview && (int) ($attendancePreview['to_import'] ?? 0) === 0) ? ' disabled' : '' ?>>
+                        Импорт пропусков сен–окт
+                    </button>
                 </form>
+                <a class="btn"
+                   href="backup_attendance.php?group=<?= rawurlencode($groupNumber) ?>">
+                    Смотреть пропуски снимка
+                </a>
                 <form method="post" onsubmit="return confirm('Записать занятость из снимка в текущую БД по ФИО для этой группы?');">
                     <?= csrf_field() ?>
                     <input type="hidden" name="group" value="<?= e($groupNumber) ?>">
@@ -498,6 +508,66 @@ if ($backupStudentId > 0) {
                     </button>
                 </form>
             </div>
+
+            <?php if ($attendancePreview !== null): ?>
+                <div class="panel__header panel__header--compact" style="margin-top:0.5rem;">
+                    <div>
+                        <h3 style="margin:0;">Пропуски сен–окт (снимок)</h3>
+                        <p class="text-muted" style="margin:0.35rem 0 0;">
+                            Дней: <?= (int) $attendancePreview['days'] ?>,
+                            записей: <?= (int) $attendancePreview['entries'] ?>,
+                            уваж.: <?= (int) $attendancePreview['excused'] ?>,
+                            неуваж.: <?= (int) $attendancePreview['unexcused'] ?>.
+                            К импорту: <?= (int) $attendancePreview['to_import'] ?>,
+                            уже в live: <?= (int) $attendancePreview['already_in_live'] ?>.
+                        </p>
+                    </div>
+                    <a
+                        class="btn btn--small"
+                        href="backup_attendance.php?group=<?= rawurlencode($groupNumber) ?>"
+                    >Смотреть пропуски снимка</a>
+                </div>
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                        <tr>
+                            <th>ФИО (live)</th>
+                            <th>ФИО (снимок)</th>
+                            <th>Дней</th>
+                            <th>Уваж.</th>
+                            <th>Неуваж.</th>
+                            <th>Статус</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <?php if ($attendancePreview['rows'] === []): ?>
+                            <tr>
+                                <td colspan="6" class="text-muted">Нет сопоставлений по ФИО.</td>
+                            </tr>
+                        <?php else: ?>
+                            <?php foreach ($attendancePreview['rows'] as $aRow): ?>
+                                <tr>
+                                    <td><?= e((string) $aRow['live_name']) ?></td>
+                                    <td><?= e((string) $aRow['backup_name']) ?></td>
+                                    <td><?= (int) $aRow['days'] ?></td>
+                                    <td><?= (int) $aRow['excused'] ?></td>
+                                    <td><?= (int) $aRow['unexcused'] ?></td>
+                                    <td>
+                                        <?php if ($aRow['status'] === 'import'): ?>
+                                            <span style="color:#166534;">к импорту (<?= (int) $aRow['to_import'] ?>)</span>
+                                        <?php elseif ($aRow['status'] === 'already'): ?>
+                                            <span class="text-muted">уже в live</span>
+                                        <?php else: ?>
+                                            <span class="text-muted">нет в снимке</span>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
 
             <?php if ($journalPreview !== null): ?>
                 <div class="panel__header panel__header--compact" style="margin-top:0.5rem;">
