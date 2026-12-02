@@ -7206,6 +7206,15 @@ code {
     margin: 1rem 0;
 }
 
+.curator-attendance-page .curator-attendance-print-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-left: auto;
+}
+
 .curator-attendance-page .curator-print-mode {
     margin: 0;
     font-size: 0.875rem;

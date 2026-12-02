@@ -319,9 +319,18 @@ require __DIR__ . '/../includes/header.php';
                     >
                     Крупный шрифт — печать на нескольких листах по ширине
                 </label>
-                <button type="button" class="btn btn--secondary" id="curator-attendance-print-btn">
-                    Печать
-                </button>
+                <div class="curator-attendance-print-actions">
+                    <button type="button" class="btn btn--secondary" id="curator-attendance-print-btn">
+                        Печать
+                    </button>
+                    <a
+                        class="btn btn--primary"
+                        href="attendance_pdf.php?<?= e(http_build_query([
+                            'group_id' => $groupId,
+                            'month' => $month,
+                        ])) ?>"
+                    >Скачать PDF</a>
+                </div>
             </div>
             <?php endif; ?>
 
