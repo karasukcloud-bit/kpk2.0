@@ -37,6 +37,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $result = archive_gradebooks_for_period($year, $semester, $replace);
         } elseif ($action === 'archive_journals') {
             $result = archive_journals_for_period($year, $semester, $replace);
+        } elseif ($action === 'add_321_pm02_subjects') {
+            if ($archivePanel !== 'admin' || !is_admin()) {
+                $result = ['success' => false, 'error' => 'Доступно только администратору.'];
+            } else {
+                $result = archive_add_group_321_pm02_subjects_2025_2026_sem2();
+            }
         } else {
             $result = ['success' => false, 'error' => 'Неизвестное действие.'];
         }
@@ -48,6 +54,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $message = 'Архив ведомостей удалён.';
             } elseif ($action === 'archive_journals') {
                 $message = 'Журналы за период архивированы.';
+            } elseif ($action === 'add_321_pm02_subjects') {
+                $added = (int) ($result['added'] ?? 0);
+                if ($added === 0) {
+                    $message = (string) ($result['message'] ?? 'Предметы уже есть в ведомости 321.');
+                } else {
+                    $names = isset($result['added_names']) && is_array($result['added_names'])
+                        ? implode(', ', $result['added_names'])
+                        : 'МДК 02.01, УП 02.01, ПП 02.01, ПМ 02';
+                    $message = 'В архив 321 добавлено предметов: ' . $added . ' (' . $names . ').';
+                }
+                flash_set('success', $message);
+                $redirId = (int) ($result['archive_id'] ?? 0);
+                $redirGid = (int) ($result['group_id'] ?? 0);
+                if ($redirId > 0 && $redirGid > 0) {
+                    header('Location: archive_gradebook.php?id=' . $redirId . '&group_id=' . $redirGid);
+                    exit;
+                }
+                header('Location: archive.php?period=' . urlencode('2025-2026|2'));
+                exit;
             } else {
                 $message = 'Ведомости за период архивированы.';
             }
@@ -98,6 +123,11 @@ $journalGroups = $journalArchive ? get_archive_journal_groups((int) $journalArch
 $success = flash_get('success');
 $pendingReplace = $pendingReplace ?? null;
 $canDeleteArchive = can_delete_archives() && $archivePanel === 'admin';
+$showAdd321Pm02 = $archivePanel === 'admin'
+    && is_admin()
+    && $viewYear === '2025-2026'
+    && $viewSemester === '2'
+    && $gradebookArchive !== null;
 $pageTitle = 'Архив — ' . ($archivePanel === 'admin' ? 'Администрирование' : 'Панель завуча');
 $showHeader = true;
 $basePath = '../';
@@ -302,6 +332,23 @@ require __DIR__ . '/../header.php';
                             </tbody>
                         </table>
                     </div>
+                    <?php if ($showAdd321Pm02): ?>
+                    <div class="panel__header panel__header--compact" style="margin-top:1rem">
+                        <p class="text-muted">
+                            Разово для группы 321: добавить пустые столбцы
+                            МДК 02.01, УП 02.01, ПП 02.01, ПМ 02 (с возможностью внести оценки).
+                        </p>
+                        <form method="post" class="form-inline">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="action" value="add_321_pm02_subjects">
+                            <button
+                                type="submit"
+                                class="btn btn--secondary btn--sm"
+                                onclick="return confirm('Добавить в архивную ведомость 321 столбцы МДК 02.01, УП 02.01, ПП 02.01, ПМ 02?')"
+                            >Добавить предметы в 321</button>
+                        </form>
+                    </div>
+                    <?php endif; ?>
                 <?php endif; ?>
             <?php endif; ?>
 

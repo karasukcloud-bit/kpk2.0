@@ -45,9 +45,11 @@
 
     function syncStage1QuickSelectInRow(row, quickGrade) {
         const select = row.querySelector('[data-manual-brs-stage1-quick]');
+        const value = quickGrade == null || quickGrade === '' ? '' : String(quickGrade);
         if (select) {
-            select.value = quickGrade == null || quickGrade === '' ? '' : String(quickGrade);
+            select.value = value;
         }
+        row.setAttribute('data-stage1-quick-grade', value);
     }
 
     function updateRowSemester(row, data) {
@@ -290,6 +292,77 @@
         return 2;
     }
 
+    function gradeToMidPoints(grade) {
+        const scale3 = brsNum('scale_3', 50);
+        const scale4 = brsNum('scale_4', 65);
+        const scale5 = brsNum('scale_5', 75);
+        const g = Math.max(2, Math.min(5, parseInt(grade, 10) || 2));
+        if (g === 5) {
+            return Math.round(((scale5 + 100) / 2) * 10) / 10;
+        }
+        if (g === 4) {
+            return Math.round(((scale4 + scale5) / 2) * 10) / 10;
+        }
+        if (g === 3) {
+            return Math.round(((scale3 + scale4) / 2) * 10) / 10;
+        }
+        return Math.round(((0 + scale3) / 2) * 10) / 10;
+    }
+
+    function stageHasData(stage) {
+        return stage.currentMarks.length > 0
+            || stage.controlMarks.length > 0
+            || stage.absent > 0
+            || stage.late > 0
+            || stage.activity > 0;
+    }
+
+    function calcStagePoints(stage) {
+        if (!stageHasData(stage)) {
+            return null;
+        }
+        const lessonsTotal = attendanceMax();
+        let absent = stage.absent;
+        let late = stage.late;
+        let activity = stage.activity;
+        if (lessonsTotal > 0) {
+            absent = Math.min(absent, lessonsTotal);
+            late = Math.min(late, lessonsTotal);
+            activity = Math.min(activity, lessonsTotal);
+        } else {
+            absent = 0;
+            late = 0;
+            activity = 0;
+        }
+        const attended = Math.max(0, lessonsTotal - absent);
+        if (late > attended) {
+            late = attended;
+        }
+        if (activity > attended) {
+            activity = attended;
+        }
+        const notLate = Math.max(0, attended - late);
+        const currentAvg = avg(stage.currentMarks);
+        let controlAvg = avg(stage.controlMarks);
+        if (controlAvg === null) {
+            controlAvg = 2;
+        }
+
+        let points = 0;
+        if (currentAvg !== null) {
+            points += (currentAvg / 5) * brsNum('weight_current', 30);
+        }
+        points += (controlAvg / 5) * brsNum('weight_control', 45);
+        if (lessonsTotal > 0) {
+            points += (brsNum('weight_attendance', 10) / lessonsTotal) * attended;
+            if (attended > 0) {
+                points += (brsNum('weight_punctuality', 5) / attended) * notLate;
+                points += (brsNum('weight_activity', 5) / attended) * activity;
+            }
+        }
+        return Math.round(Math.max(0, Math.min(100, points)) * 10) / 10;
+    }
+
     function readStage(stage) {
         const current = stageField(stage, 'current');
         const control = stageField(stage, 'control');
@@ -329,73 +402,54 @@
         const s1ControlAvg = avg(s1.controlMarks);
         const s2CurrentAvg = avg(s2.currentMarks);
         const s2ControlAvg = avg(s2.controlMarks);
-        const lessonsTotal = attendanceMax();
-        let absent = s1.absent + s2.absent;
-        let late = s1.late + s2.late;
-        let activity = s1.activity + s2.activity;
-
-        if (lessonsTotal > 0) {
-            if (absent > lessonsTotal) {
-                absent = lessonsTotal;
-            }
-            if (late > lessonsTotal) {
-                late = lessonsTotal;
-            }
-            if (activity > lessonsTotal) {
-                activity = lessonsTotal;
-            }
-        } else {
-            absent = 0;
-            late = 0;
-            activity = 0;
-        }
-        const attended = Math.max(0, lessonsTotal - absent);
-        if (late > attended) {
-            late = attended;
-        }
-        if (activity > attended) {
-            activity = attended;
-        }
-        const notLate = Math.max(0, attended - late);
 
         const setAvg = (node, value) => {
             if (node) {
                 node.textContent = value === null ? '—' : formatNum(value, 2);
             }
         };
-        const hasData = currentMarks.length || controlMarks.length || lessonsTotal > 0;
-        // Нет контрольных = не писал работу → считаем как «2».
-        const controlAvgForPoints = controlAvg === null && hasData ? 2 : controlAvg;
-
         setAvg(stageAvgNode(1, 'current'), s1CurrentAvg);
         setAvg(stageAvgNode(1, 'control'), s1ControlAvg);
         setAvg(stageAvgNode(2, 'current'), s2CurrentAvg);
         setAvg(stageAvgNode(2, 'control'), s2ControlAvg);
         setAvg(currentAvgNode, currentAvg);
-        setAvg(controlAvgNode, controlAvgForPoints);
+        setAvg(controlAvgNode, controlAvg);
 
-        if (!hasData) {
+        const halfPoints = [];
+        let usedQuick = false;
+        if (stageHasData(s1)) {
+            const s1Points = calcStagePoints(s1);
+            if (s1Points !== null) {
+                halfPoints.push(s1Points);
+            }
+        } else {
+            const quickRaw = activeRow
+                ? String(activeRow.getAttribute('data-stage1-quick-grade') || '').trim()
+                : '';
+            const quickGrade = parseInt(quickRaw, 10);
+            if (quickGrade >= 2 && quickGrade <= 5) {
+                halfPoints.push(gradeToMidPoints(quickGrade));
+                usedQuick = true;
+            }
+        }
+        if (stageHasData(s2)) {
+            const s2Points = calcStagePoints(s2);
+            if (s2Points !== null) {
+                halfPoints.push(s2Points);
+            }
+        }
+
+        if (!halfPoints.length) {
             totalNode.textContent = '—';
             return null;
         }
 
-        let points = 0;
-        if (currentAvg !== null) {
-            points += (currentAvg / 5) * brsNum('weight_current', 30);
-        }
-        if (controlAvgForPoints !== null) {
-            points += (controlAvgForPoints / 5) * brsNum('weight_control', 45);
-        }
-        if (lessonsTotal > 0) {
-            points += (brsNum('weight_attendance', 10) / lessonsTotal) * attended;
-            if (attended > 0) {
-                points += (brsNum('weight_punctuality', 5) / attended) * notLate;
-                points += (brsNum('weight_activity', 5) / attended) * activity;
-            }
-        }
-
-        points = Math.round(Math.max(0, Math.min(100, points)) * 10) / 10;
-        const periodGrade = pointsToGrade(points);
+        const points = Math.round(
+            (halfPoints.reduce((a, b) => a + b, 0) / halfPoints.length) * 10
+        ) / 10;
+        const periodGrade = usedQuick && halfPoints.length === 1
+            ? parseInt(String(activeRow.getAttribute('data-stage1-quick-grade') || '2'), 10)
+            : pointsToGrade(points);
 
         let paRaw = paModalSelect ? String(paModalSelect.value || '').trim().replace(',', '.') : '';
         let paPoints = null;

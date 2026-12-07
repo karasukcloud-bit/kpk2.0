@@ -74,5 +74,65 @@ $period = $report['period'];
                 <dd><?= (int) $report['attendance']['total'] ?></dd>
             </dl>
         </section>
+
+        <?php
+        $sanctions = is_array($report['sanctions'] ?? null) ? $report['sanctions'] : [];
+        $debts = is_array($report['debts'] ?? null) ? $report['debts'] : [];
+        ?>
+        <section class="parent-report__block parent-report__block--sanctions">
+            <h3>Дисциплинарные взыскания</h3>
+            <p class="parent-report__attendance-note text-muted">
+                За <?= e(semester_label((string) $period['semester'])) ?> отчётного периода.
+            </p>
+            <?php if ($sanctions === []): ?>
+                <p class="text-muted">Взысканий за отчётный период нет.</p>
+            <?php else: ?>
+                <ul class="parent-report__list">
+                    <?php foreach ($sanctions as $item): ?>
+                        <li>
+                            <strong><?= e((string) ($item['sanction_type_label'] ?? '')) ?></strong>
+                            <?php if (!empty($item['issued_on_label'])): ?>
+                                · <?= e((string) $item['issued_on_label']) ?>
+                            <?php endif; ?>
+                            <?php if (!empty($item['order_number'])): ?>
+                                · приказ № <?= e((string) $item['order_number']) ?>
+                            <?php endif; ?>
+                            <?php if (trim((string) ($item['description'] ?? '')) !== ''): ?>
+                                · <?= e((string) $item['description']) ?>
+                            <?php endif; ?>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
+        </section>
+
+        <section class="parent-report__block parent-report__block--debts">
+            <h3>Академическая задолженность</h3>
+            <p class="parent-report__attendance-note text-muted">
+                За прошедшие периоды (не включая текущий отчётный семестр).
+            </p>
+            <?php if ($debts === []): ?>
+                <p class="text-muted">Академических задолженностей за прошедшие периоды нет.</p>
+            <?php else: ?>
+                <div class="table-wrap parent-report__grades-wrap">
+                    <table class="table parent-report__grades-table">
+                        <thead>
+                            <tr>
+                                <th>Предмет</th>
+                                <th>Период</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($debts as $item): ?>
+                            <tr>
+                                <td><?= e((string) ($item['subject_name'] ?? '')) ?></td>
+                                <td><?= e((string) ($item['period_label'] ?? '')) ?></td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </section>
     </div>
 </article>

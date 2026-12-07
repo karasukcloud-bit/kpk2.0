@@ -67,13 +67,53 @@ require __DIR__ . '/includes/header.php';
     line-height: 1.35;
 }
 .parent-report__title { margin: 0.25rem 0 0.75rem; font-size: 1.25rem; text-align: center; }
-.parent-report__meta { margin: 0 0 1rem; color: var(--color-muted, #666); line-height: 1.45; }
+.parent-report__meta {
+    margin: 0 0 1.25rem;
+    padding: 0.85rem 1rem;
+    color: var(--color-muted, #546e7a);
+    line-height: 1.45;
+    background: #f7f9fb;
+    border: 1px solid var(--color-border, #e0e6ed);
+    border-radius: 0.55rem;
+}
+.parent-report__body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: stretch;
+}
+.parent-report__block {
+    margin: 0;
+    padding: 1rem 1.1rem 1.15rem;
+    background: #fff;
+    border: 1px solid var(--color-border, #d7dee8);
+    border-radius: 0.65rem;
+    box-shadow: 0 1px 2px rgba(33, 50, 75, 0.04);
+}
+.parent-report__block h3 {
+    margin: 0 0 0.65rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 2px solid #e8eef5;
+    font-size: 1.05rem;
+    line-height: 1.3;
+}
+.parent-report__block--grades { border-top: 3px solid #1565c0; }
+.parent-report__block--attendance { border-top: 3px solid #00838f; }
+.parent-report__block--sanctions { border-top: 3px solid #c62828; }
+.parent-report__block--debts { border-top: 3px solid #ef6c00; }
+.parent-report__block--sanctions,
+.parent-report__block--debts { grid-column: 1 / -1; }
 .parent-report__grade-col { width: 5rem; text-align: center; }
 .parent-report__grade--two { color: #b71c1c; font-weight: 700; }
 .parent-report__average { margin: 0.65rem 0 0; }
 .parent-report__summary { max-width: 28rem; margin-top: 0.75rem; }
 .parent-report__attendance-note { margin: 0 0 0.5rem; }
+.parent-report__list { margin: 0.35rem 0 0; padding-left: 1.15rem; line-height: 1.45; }
+.parent-report__list li { margin: 0.25rem 0; }
 .parent-report-actions { margin-bottom: 1rem; }
+@media (max-width: 860px) {
+    .parent-report__body { grid-template-columns: 1fr; }
+}
 @media print {
     @page {
         size: A4 portrait;
@@ -110,19 +150,45 @@ require __DIR__ . '/includes/header.php';
 
     .parent-report__meta {
         margin: 0 0 0.45rem;
+        padding: 0.35rem 0.45rem;
         font-size: 9.5pt;
         line-height: 1.3;
+        background: #f5f5f5;
+        border: 1px solid #bbb;
+        border-radius: 0;
     }
 
     .parent-report__body {
         display: grid;
         grid-template-columns: 1.45fr 1fr;
-        gap: 0.75rem 1rem;
+        gap: 0.55rem 0.75rem;
         align-items: start;
+    }
+
+    .parent-report__block {
+        padding: 0.4rem 0.5rem 0.5rem;
+        border: 1px solid #777;
+        border-radius: 0;
+        box-shadow: none;
+        background: #fff;
+    }
+
+    .parent-report__block--grades,
+    .parent-report__block--attendance,
+    .parent-report__block--sanctions,
+    .parent-report__block--debts {
+        border-top-width: 2.5pt;
+    }
+
+    .parent-report__block--sanctions,
+    .parent-report__block--debts {
+        grid-column: 1 / -1;
     }
 
     .parent-report__block h3 {
         margin: 0 0 0.3rem;
+        padding-bottom: 0.2rem;
+        border-bottom: 1px solid #ccc;
         font-size: 11pt;
     }
 
@@ -150,6 +216,12 @@ require __DIR__ . '/includes/header.php';
 
     .parent-report__attendance-note {
         margin: 0 0 0.3rem;
+        font-size: 9pt;
+    }
+
+    .parent-report__list {
+        margin: 0.2rem 0 0;
+        padding-left: 1rem;
         font-size: 9pt;
     }
 

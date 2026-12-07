@@ -237,9 +237,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                                 'calc' => $result['calc'],
                                 'current_period' => $period,
                                 'period_display' => $result['calc']['display'] ?? '',
+                                'points' => $result['calc']['points'] ?? null,
+                                'grade' => $result['calc']['grade'] ?? null,
                                 'pa_points' => $paPoints,
                                 'pa_grade' => $sem['pa_grade'] ?? null,
-                                'stage1_quick_grade' => null,
+                                'stage1_quick_grade' => $result['stage1_quick_grade'] ?? null,
                                 'semester_display' => $sem['display'] ?? '',
                                 'semester_grade' => $sem['grade'] ?? null,
                                 'semester_points' => $sem['points'] ?? null,
@@ -392,7 +394,7 @@ $currentTeacherTab = 'manual_brs';
 require __DIR__ . '/../../../includes/header.php';
 ?>
 
-<link rel="stylesheet" href="<?= e(manual_brs_asset_url('manual_brs.css', $basePath)) ?>?v=20261124pa">
+<link rel="stylesheet" href="<?= e(manual_brs_asset_url('manual_brs.css', $basePath)) ?>?v=20260307halves">
 
 <div class="dashboard dashboard--wide">
     <section class="panel">
@@ -545,6 +547,7 @@ require __DIR__ . '/../../../includes/header.php';
                                     data-pa-points="<?= $row['pa_points'] !== null ? e(manual_brs_format_number((float) $row['pa_points'], 1)) : '' ?>"
                                     data-points="<?= $row['points'] !== null ? e(manual_brs_format_number($row['points'], 1)) : '' ?>"
                                     data-grade="<?= $row['grade'] !== null ? (int) $row['grade'] : '' ?>"
+                                    data-stage1-quick-grade="<?= $row['stage1_quick_grade'] !== null ? (int) $row['stage1_quick_grade'] : '' ?>"
                                     data-semester-display="<?= e($row['semester_display']) ?>"
                                 >
                                     <td><?= $index + 1 ?></td>
@@ -594,7 +597,8 @@ require __DIR__ . '/../../../includes/header.php';
                 <p class="text-muted">
                     Нажмите на строку студента, чтобы заполнить два этапа семестра.
                     Колонка «КН» — временно: оценка за контрольную неделю без формы (баллы = среднее диапазона шкалы).
-                    Сохранение полной формы сбрасывает быструю оценку КН.
+                    Если поля 1 периода пустые, итог = среднее быстрой КН и баллов 2 периода;
+                    если 1 период заполнен формой — среднее баллов 1 и 2 периодов. ПА без изменений.
                 </p>
             <?php endif; ?>
         </section>
@@ -749,7 +753,7 @@ require __DIR__ . '/../../../includes/header.php';
             'currentPeriod' => $period,
         ], JSON_UNESCAPED_UNICODE) ?>;
         </script>
-        <script src="<?= e(manual_brs_asset_url('manual_brs.js', $basePath)) ?>?v=20261124pa"></script>
+        <script src="<?= e(manual_brs_asset_url('manual_brs.js', $basePath)) ?>?v=20260307halves"></script>
 
     <?php elseif ($selectedGroup !== null && $selectedParent !== null): ?>
         <section class="panel">

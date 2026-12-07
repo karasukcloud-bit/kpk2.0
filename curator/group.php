@@ -250,9 +250,11 @@ require __DIR__ . '/../includes/header.php';
                 </article>
 
                 <a
-                    href="report.php?group_id=<?= $groupId ?>"
+                    href="<?= is_manual_brs_gradebook_active()
+                        ? 'manual_brs_gradebook.php?group_id=' . $groupId
+                        : 'grades.php?group_id=' . $groupId ?>"
                     class="curator-group-stat curator-group-stat--debts<?= $debtorsCount > 0 ? ' is-alert' : '' ?>"
-                    title="Открыть справку по группе"
+                    title="Открыть ведомость группы"
                 >
                     <div class="curator-group-stat__icon" aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">

@@ -351,6 +351,146 @@ function manual_brs_resolve_composite_with_pa_points(?int $baseGrade, ?float $pa
     return null;
 }
 
+/** Есть ли данные формы этапа (оценки / пропуски / опоздания / активность). */
+function manual_brs_stage_has_data(array $stage): bool
+{
+    return trim((string) ($stage['current_input'] ?? '')) !== ''
+        || trim((string) ($stage['control_input'] ?? '')) !== ''
+        || (int) ($stage['absent_count'] ?? 0) > 0
+        || (int) ($stage['late_count'] ?? 0) > 0
+        || (int) ($stage['activity_count'] ?? 0) > 0;
+}
+
+/**
+ * Баллы одного этапа семестра (контрольная неделя / вторая половина).
+ *
+ * @param array{current_input?:string,control_input?:string,absent_count?:int,late_count?:int,activity_count?:int} $stage
+ */
+function manual_brs_calculate_stage(array $stage, int $lessonsTotal, ?array $brs = null): array
+{
+    return manual_brs_calculate([
+        'current_marks' => (string) ($stage['current_input'] ?? ''),
+        'control_marks' => (string) ($stage['control_input'] ?? ''),
+        'absent_count' => (int) ($stage['absent_count'] ?? 0),
+        'late_count' => (int) ($stage['late_count'] ?? 0),
+        'activity_count' => (int) ($stage['activity_count'] ?? 0),
+        'lessons_total' => max(0, $lessonsTotal),
+    ], $brs);
+}
+
+/**
+ * Баллы периода до ПА: среднее половин семестра.
+ * 1-я половина = форма КН, иначе mid-баллы быстрой оценки КН;
+ * 2-я половина = форма после КН. ПА сюда не входит.
+ *
+ * @param array{1: array, 2: array} $stages
+ * @return array{
+ *   points:?float,grade:?int,display:string,half_points:list<float>,
+ *   stage1_points:?float,stage2_points:?float,used_quick:bool,
+ *   current_avg:?float,control_avg:?float,absent_count:int,late_count:int,activity_count:int,
+ *   current_marks:list<int>,control_marks:list<int>
+ * }
+ */
+function manual_brs_combine_semester_halves(
+    array $stages,
+    int $lessonsTotal,
+    ?int $quickGrade = null,
+    ?array $brs = null
+): array {
+    $brs = $brs ?? manual_brs_weights();
+    $stage1 = $stages[1] ?? [];
+    $stage2 = $stages[2] ?? [];
+    $stage1Has = manual_brs_stage_has_data($stage1);
+    $stage2Has = manual_brs_stage_has_data($stage2);
+
+    $quick = ($quickGrade !== null && $quickGrade >= 2 && $quickGrade <= 5)
+        ? $quickGrade
+        : null;
+
+    $stage1Calc = $stage1Has ? manual_brs_calculate_stage($stage1, $lessonsTotal, $brs) : null;
+    $stage2Calc = $stage2Has ? manual_brs_calculate_stage($stage2, $lessonsTotal, $brs) : null;
+
+    $stage1Points = null;
+    $usedQuick = false;
+    if ($stage1Has && $stage1Calc !== null && $stage1Calc['points'] !== null) {
+        $stage1Points = (float) $stage1Calc['points'];
+    } elseif (!$stage1Has && $quick !== null) {
+        $stage1Points = manual_brs_grade_to_mid_points($quick, $brs);
+        $usedQuick = true;
+    }
+
+    $stage2Points = ($stage2Calc !== null && $stage2Calc['points'] !== null)
+        ? (float) $stage2Calc['points']
+        : null;
+
+    $halfPoints = [];
+    if ($stage1Points !== null) {
+        $halfPoints[] = $stage1Points;
+    }
+    if ($stage2Points !== null) {
+        $halfPoints[] = $stage2Points;
+    }
+
+    $mergedCurrent = array_merge(
+        is_array($stage1Calc['current_marks'] ?? null) ? $stage1Calc['current_marks'] : [],
+        is_array($stage2Calc['current_marks'] ?? null) ? $stage2Calc['current_marks'] : []
+    );
+    $mergedControl = array_merge(
+        is_array($stage1Calc['control_marks'] ?? null) ? $stage1Calc['control_marks'] : [],
+        is_array($stage2Calc['control_marks'] ?? null) ? $stage2Calc['control_marks'] : []
+    );
+    $absent = (int) ($stage1['absent_count'] ?? 0) + (int) ($stage2['absent_count'] ?? 0);
+    $late = (int) ($stage1['late_count'] ?? 0) + (int) ($stage2['late_count'] ?? 0);
+    $activity = (int) ($stage1['activity_count'] ?? 0) + (int) ($stage2['activity_count'] ?? 0);
+
+    if ($halfPoints === []) {
+        return [
+            'points' => null,
+            'grade' => null,
+            'display' => '',
+            'half_points' => [],
+            'stage1_points' => null,
+            'stage2_points' => null,
+            'used_quick' => $usedQuick,
+            'stage1_quick_grade' => $usedQuick ? $quick : null,
+            'current_avg' => null,
+            'control_avg' => null,
+            'absent_count' => $absent,
+            'late_count' => $late,
+            'activity_count' => $activity,
+            'current_marks' => $mergedCurrent,
+            'control_marks' => $mergedControl,
+            'lessons_total' => max(0, $lessonsTotal),
+            'attended' => 0,
+        ];
+    }
+
+    $points = round(array_sum($halfPoints) / count($halfPoints), 1);
+    $grade = $usedQuick && count($halfPoints) === 1
+        ? $quick
+        : manual_brs_points_to_grade($points, $brs);
+
+    return [
+        'points' => $points,
+        'grade' => $grade,
+        'display' => manual_brs_format_number($points, 1) . ' → ' . $grade,
+        'half_points' => $halfPoints,
+        'stage1_points' => $stage1Points,
+        'stage2_points' => $stage2Points,
+        'used_quick' => $usedQuick,
+        'stage1_quick_grade' => $usedQuick ? $quick : null,
+        'current_avg' => manual_brs_average($mergedCurrent),
+        'control_avg' => manual_brs_average($mergedControl),
+        'absent_count' => $absent,
+        'late_count' => $late,
+        'activity_count' => $activity,
+        'current_marks' => $mergedCurrent,
+        'control_marks' => $mergedControl,
+        'lessons_total' => max(0, $lessonsTotal),
+        'attended' => 0,
+    ];
+}
+
 /**
  * Итог семестра: баллы периода + ПА в баллах (0–100).
  * Итоговые баллы = среднее(баллы семестра, ПА); если ПА &lt; 60 → оценка 2.

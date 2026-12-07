@@ -62,16 +62,14 @@ function manual_brs_update_lessons_total(int $sheetId, int $lessonsTotal): array
 
     $entries = manual_brs_get_entries_map($sheetId);
     foreach ($entries as $entry) {
-        // Оценка из строки (КН) не зависит от числа занятий — не пересчитываем и не сбрасываем.
-        $quick = isset($entry['stage1_quick_grade']) && $entry['stage1_quick_grade'] !== null
-            && $entry['stage1_quick_grade'] !== ''
-            ? (int) $entry['stage1_quick_grade']
-            : null;
-        if ($quick !== null && $quick >= 2 && $quick <= 5) {
+        $stages = manual_brs_entry_stages($entry);
+        $stage1Has = manual_brs_stage_has_data($stages[1]);
+        $stage2Has = manual_brs_stage_has_data($stages[2]);
+        // Чистая быстрая КН без формы — баллы от числа занятий не зависят.
+        if (!$stage1Has && !$stage2Has) {
             continue;
         }
 
-        $stages = manual_brs_entry_stages($entry);
         manual_brs_save_entry(
             $sheetId,
             (int) $entry['student_id'],
@@ -299,15 +297,28 @@ function manual_brs_save_entry(
 
     $merged = manual_brs_merge_stages_input($input, $lessonsTotal);
     $stages = $merged['stages'];
-
-    $calc = manual_brs_calculate([
-        'current_marks' => $merged['current_marks'],
-        'control_marks' => $merged['control_marks'],
-        'absent_count' => $merged['absent_count'],
-        'late_count' => $merged['late_count'],
-        'activity_count' => $merged['activity_count'],
-        'lessons_total' => $lessonsTotal,
+    $stage1Has = manual_brs_stage_has_data([
+        'current_input' => $stages[1]['current_input'],
+        'control_input' => $stages[1]['control_input'],
+        'absent_count' => $stages[1]['absent_count'],
+        'late_count' => $stages[1]['late_count'],
+        'activity_count' => $stages[1]['activity_count'],
     ]);
+
+    $existing = manual_brs_get_entry($sheetId, $studentId);
+    $preserveQuick = null;
+    if (!$stage1Has && $existing !== null
+        && isset($existing['stage1_quick_grade'])
+        && $existing['stage1_quick_grade'] !== null
+        && $existing['stage1_quick_grade'] !== ''
+    ) {
+        $preserveQuick = (int) $existing['stage1_quick_grade'];
+        if ($preserveQuick < 2 || $preserveQuick > 5) {
+            $preserveQuick = null;
+        }
+    }
+
+    $calc = manual_brs_combine_semester_halves($stages, $lessonsTotal, $preserveQuick);
 
     $currentStorage = manual_brs_marks_to_storage($calc['current_marks']);
     $controlStorage = manual_brs_marks_to_storage($calc['control_marks']);
@@ -316,7 +327,6 @@ function manual_brs_save_entry(
     $s2Current = manual_brs_marks_to_storage($stages[2]['current_marks']);
     $s2Control = manual_brs_marks_to_storage($stages[2]['control_marks']);
 
-    $existing = manual_brs_get_entry($sheetId, $studentId);
     if ($existing) {
         $stmt = db()->prepare(
             'UPDATE manual_brs_entries
@@ -327,7 +337,7 @@ function manual_brs_save_entry(
                  stage2_absent_count = ?, stage2_late_count = ?, stage2_activity_count = ?,
                  absent_count = ?, late_count = ?, activity_count = ?,
                  current_avg = ?, control_avg = ?, points = ?, grade = ?,
-                 stage1_quick_grade = NULL
+                 stage1_quick_grade = ?
              WHERE id = ?'
         );
         $stmt->execute([
@@ -350,6 +360,7 @@ function manual_brs_save_entry(
             $calc['control_avg'],
             $calc['points'],
             $calc['grade'],
+            $preserveQuick,
             (int) $existing['id'],
         ]);
     } else {
@@ -362,7 +373,7 @@ function manual_brs_save_entry(
               stage2_absent_count, stage2_late_count, stage2_activity_count,
               absent_count, late_count, activity_count,
               current_avg, control_avg, points, grade, stage1_quick_grade)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $sheetId,
@@ -386,6 +397,7 @@ function manual_brs_save_entry(
             $calc['control_avg'],
             $calc['points'],
             $calc['grade'],
+            $preserveQuick,
         ]);
     }
 
@@ -403,6 +415,7 @@ function manual_brs_save_entry(
         'success' => true,
         'calc' => $calc,
         'stages' => $stages,
+        'stage1_quick_grade' => $preserveQuick,
         'entry' => $savedEntry,
     ];
 }
@@ -411,53 +424,16 @@ function manual_brs_save_entry(
 function manual_brs_calc_from_entry(array $entry, int $lessonsTotal, ?array $brs = null): array
 {
     $brs = $brs ?? manual_brs_weights();
+    $stages = manual_brs_entry_stages($entry);
 
-    // TEMPORARY: быстрая оценка КН без формы
     $quick = isset($entry['stage1_quick_grade']) && $entry['stage1_quick_grade'] !== null && $entry['stage1_quick_grade'] !== ''
         ? (int) $entry['stage1_quick_grade']
         : null;
-    if ($quick !== null && $quick >= 2 && $quick <= 5) {
-        $points = manual_brs_grade_to_mid_points($quick, $brs);
-
-        return [
-            'current_marks' => [],
-            'control_marks' => [],
-            'current_avg' => null,
-            'control_avg' => null,
-            'absent_count' => 0,
-            'late_count' => 0,
-            'activity_count' => 0,
-            'lessons_total' => max(0, $lessonsTotal),
-            'attended' => 0,
-            'points' => $points,
-            'grade' => $quick,
-            'display' => manual_brs_format_number($points, 1) . ' → ' . $quick,
-            'stage1_quick_grade' => $quick,
-        ];
+    if ($quick !== null && ($quick < 2 || $quick > 5)) {
+        $quick = null;
     }
 
-    $stages = manual_brs_entry_stages($entry);
-    $merged = manual_brs_merge_stages_input([
-        'stage1_current_marks' => $stages[1]['current_input'],
-        'stage1_control_marks' => $stages[1]['control_input'],
-        'stage1_absent_count' => $stages[1]['absent_count'],
-        'stage1_late_count' => $stages[1]['late_count'],
-        'stage1_activity_count' => $stages[1]['activity_count'],
-        'stage2_current_marks' => $stages[2]['current_input'],
-        'stage2_control_marks' => $stages[2]['control_input'],
-        'stage2_absent_count' => $stages[2]['absent_count'],
-        'stage2_late_count' => $stages[2]['late_count'],
-        'stage2_activity_count' => $stages[2]['activity_count'],
-    ], $lessonsTotal);
-
-    return manual_brs_calculate([
-        'current_marks' => $merged['current_marks'],
-        'control_marks' => $merged['control_marks'],
-        'absent_count' => $merged['absent_count'],
-        'late_count' => $merged['late_count'],
-        'activity_count' => $merged['activity_count'],
-        'lessons_total' => max(0, $lessonsTotal),
-    ], $brs);
+    return manual_brs_combine_semester_halves($stages, $lessonsTotal, $quick, $brs);
 }
 
 /**
@@ -591,18 +567,14 @@ function manual_brs_save_stage1_quick_grade(
         return ['success' => false, 'error' => 'Оценка КН: 2–5 или пусто.'];
     }
 
-    $brs = manual_brs_weights();
-    $points = manual_brs_grade_to_mid_points($grade, $brs);
-    $display = manual_brs_format_number($points, 1) . ' → ' . $grade;
-
+    $emptyMarks = '[]';
     if ($existing) {
         $stmt = db()->prepare(
             'UPDATE manual_brs_entries
-             SET stage1_quick_grade = ?, points = ?, grade = ?,
-                 current_avg = NULL, control_avg = NULL
+             SET stage1_quick_grade = ?
              WHERE id = ?'
         );
-        $stmt->execute([$grade, $points, $grade, (int) $existing['id']]);
+        $stmt->execute([$grade, (int) $existing['id']]);
         $entryId = (int) $existing['id'];
     } else {
         $stmt = db()->prepare(
@@ -614,9 +586,8 @@ function manual_brs_save_stage1_quick_grade(
               stage2_absent_count, stage2_late_count, stage2_activity_count,
               absent_count, late_count, activity_count,
               current_avg, control_avg, points, grade, stage1_quick_grade)
-             VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, 0, 0, 0, 0, 0, 0, NULL, NULL, ?, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, ?)'
         );
-        $emptyMarks = '[]';
         $stmt->execute([
             $sheetId,
             $studentId,
@@ -626,12 +597,26 @@ function manual_brs_save_stage1_quick_grade(
             $emptyMarks,
             $emptyMarks,
             $emptyMarks,
-            $points,
-            $grade,
             $grade,
         ]);
         $entryId = (int) db()->lastInsertId();
     }
+
+    $saved = manual_brs_get_entry($sheetId, $studentId);
+    $lessonsTotal = (int) ($sheet['lessons_total'] ?? 0);
+    $calc = manual_brs_calc_from_entry($saved ?? ['stage1_quick_grade' => $grade], $lessonsTotal);
+    $sync = db()->prepare(
+        'UPDATE manual_brs_entries
+         SET current_avg = ?, control_avg = ?, points = ?, grade = ?
+         WHERE id = ?'
+    );
+    $sync->execute([
+        $calc['current_avg'],
+        $calc['control_avg'],
+        $calc['points'],
+        $calc['grade'],
+        $entryId,
+    ]);
 
     activity_log_manual_brs_kn_quick($sheet, $student, $oldQuick, $grade, $entryId);
 
@@ -639,9 +624,9 @@ function manual_brs_save_stage1_quick_grade(
         'success' => true,
         'grade' => $grade,
         'calc' => [
-            'points' => $points,
-            'grade' => $grade,
-            'display' => $display,
+            'points' => $calc['points'],
+            'grade' => $calc['grade'],
+            'display' => (string) ($calc['display'] ?? ''),
         ],
     ];
 }

@@ -698,11 +698,18 @@ function update_archived_gradebook_grade(
     );
     $stmt->execute([$archiveId, $groupId, $studentId, $curriculumItemId]);
     $current = $stmt->fetch();
-    if (!$current) {
+
+    $subjectExists = db()->prepare(
+        'SELECT 1 FROM archive_gradebook_subjects
+         WHERE archive_id = ? AND group_id = ? AND curriculum_item_id = ?
+         LIMIT 1'
+    );
+    $subjectExists->execute([$archiveId, $groupId, $curriculumItemId]);
+    if (!$current && !$subjectExists->fetchColumn()) {
         return ['success' => false, 'error' => 'Оценка в архиве не найдена.'];
     }
 
-    $oldGrade = $current['grade'] !== null ? (int) $current['grade'] : null;
+    $oldGrade = ($current && $current['grade'] !== null) ? (int) $current['grade'] : null;
     if ($oldGrade === $newGrade) {
         return ['success' => false, 'error' => 'Новая оценка совпадает с текущей.'];
     }
@@ -713,12 +720,21 @@ function update_archived_gradebook_grade(
     $pdo->beginTransaction();
 
     try {
-        $upd = $pdo->prepare(
-            'UPDATE archive_gradebook_grades
-             SET grade = ?
-             WHERE archive_id = ? AND group_id = ? AND student_id = ? AND curriculum_item_id = ?'
-        );
-        $upd->execute([$newGrade, $archiveId, $groupId, $studentId, $curriculumItemId]);
+        if ($current) {
+            $upd = $pdo->prepare(
+                'UPDATE archive_gradebook_grades
+                 SET grade = ?
+                 WHERE archive_id = ? AND group_id = ? AND student_id = ? AND curriculum_item_id = ?'
+            );
+            $upd->execute([$newGrade, $archiveId, $groupId, $studentId, $curriculumItemId]);
+        } else {
+            $ins = $pdo->prepare(
+                'INSERT INTO archive_gradebook_grades
+                    (archive_id, group_id, student_id, curriculum_item_id, grade)
+                 VALUES (?, ?, ?, ?, ?)'
+            );
+            $ins->execute([$archiveId, $groupId, $studentId, $curriculumItemId, $newGrade]);
+        }
 
         $log = $pdo->prepare(
             'INSERT INTO archive_grade_changes
@@ -790,4 +806,196 @@ function update_archived_gradebook_grade(
     }
 
     return ['success' => true];
+}
+
+/**
+ * Разовое: пустые столбцы МДК/УП/ПП/ПМ 02 в архивной ведомости группы 321
+ * за 2025-2026, 2 семестр. Идемпотентно (уже существующие имена не дублирует).
+ *
+ * @return array{success:bool,error?:string,added?:int,skipped?:int,archive_id?:int,group_id?:int}
+ */
+function archive_add_group_321_pm02_subjects_2025_2026_sem2(): array
+{
+    if (!is_admin()) {
+        return ['success' => false, 'error' => 'Доступно только администратору.'];
+    }
+
+    $academicYear = '2025-2026';
+    $semester = '2';
+    $groupNumber = '321';
+    $subjectNames = [
+        'МДК 02.01',
+        'УП 02.01',
+        'ПП 02.01',
+        'ПМ 02',
+    ];
+
+    $archive = get_archive_period('gradebook', $academicYear, $semester);
+    if ($archive === null) {
+        return ['success' => false, 'error' => 'Архив ведомостей 2025-2026 · 2 семестр не найден.'];
+    }
+    $archiveId = (int) $archive['id'];
+
+    $groupStmt = db()->prepare(
+        'SELECT * FROM archive_gradebook_groups
+         WHERE archive_id = ? AND group_number = ?
+         LIMIT 1'
+    );
+    $groupStmt->execute([$archiveId, $groupNumber]);
+    $archiveGroup = $groupStmt->fetch();
+    if (!$archiveGroup) {
+        return ['success' => false, 'error' => 'В архиве нет группы 321 за этот период.'];
+    }
+    $groupId = (int) $archiveGroup['group_id'];
+
+    $studentsStmt = db()->prepare(
+        'SELECT student_id FROM archive_gradebook_students
+         WHERE archive_id = ? AND group_id = ?
+         ORDER BY sort_order ASC, full_name ASC'
+    );
+    $studentsStmt->execute([$archiveId, $groupId]);
+    $studentIds = array_map(
+        static fn (array $row): int => (int) $row['student_id'],
+        $studentsStmt->fetchAll()
+    );
+    if ($studentIds === []) {
+        return ['success' => false, 'error' => 'В архивной ведомости 321 нет студентов.'];
+    }
+
+    $existingStmt = db()->prepare(
+        'SELECT subject_name FROM archive_gradebook_subjects
+         WHERE archive_id = ? AND group_id = ?'
+    );
+    $existingStmt->execute([$archiveId, $groupId]);
+    $existingNames = [];
+    foreach ($existingStmt->fetchAll() as $row) {
+        $existingNames[mb_strtolower(trim((string) $row['subject_name']))] = true;
+    }
+
+    $maxSortStmt = db()->prepare(
+        'SELECT COALESCE(MAX(sort_order), 0) FROM archive_gradebook_subjects
+         WHERE archive_id = ? AND group_id = ?'
+    );
+    $maxSortStmt->execute([$archiveId, $groupId]);
+    $maxSort = (int) $maxSortStmt->fetchColumn();
+
+    $planStmt = db()->prepare(
+        'SELECT id FROM curriculum_plans WHERE group_id = ? AND academic_year = ? LIMIT 1'
+    );
+    $planStmt->execute([$groupId, $academicYear]);
+    $planId = (int) ($planStmt->fetchColumn() ?: 0);
+    if ($planId === 0) {
+        db()->prepare(
+            'INSERT INTO curriculum_plans (group_id, academic_year) VALUES (?, ?)'
+        )->execute([$groupId, $academicYear]);
+        $planId = (int) db()->lastInsertId();
+    }
+
+    $findSub = db()->prepare('SELECT id FROM subjects WHERE name = ? LIMIT 1');
+    $insSub = db()->prepare('INSERT INTO subjects (name) VALUES (?)');
+    $findItem = db()->prepare(
+        'SELECT id FROM curriculum_items
+         WHERE curriculum_plan_id = ? AND subject_id = ?
+         LIMIT 1'
+    );
+    $insItem = db()->prepare(
+        'INSERT INTO curriculum_items
+            (curriculum_plan_id, subject_id, item_type, practice_kind, semester, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?)'
+    );
+
+    $toAdd = [];
+    foreach ($subjectNames as $name) {
+        $key = mb_strtolower(trim($name));
+        if (isset($existingNames[$key])) {
+            continue;
+        }
+        $toAdd[] = $name;
+    }
+
+    if ($toAdd === []) {
+        return [
+            'success' => true,
+            'added' => 0,
+            'skipped' => count($subjectNames),
+            'archive_id' => $archiveId,
+            'group_id' => $groupId,
+            'error' => null,
+            'message' => 'Все предметы уже есть в ведомости 321.',
+        ];
+    }
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $insASub = $pdo->prepare(
+            'INSERT INTO archive_gradebook_subjects
+                (archive_id, group_id, curriculum_item_id, subject_name, teacher_name, sort_order)
+             VALUES (?, ?, ?, ?, \'\', ?)'
+        );
+        $insGrade = $pdo->prepare(
+            'INSERT INTO archive_gradebook_grades
+                (archive_id, group_id, student_id, curriculum_item_id, grade)
+             VALUES (?, ?, ?, ?, NULL)'
+        );
+
+        $sort = $maxSort;
+        foreach ($toAdd as $name) {
+            $findSub->execute([$name]);
+            $subjectId = (int) ($findSub->fetchColumn() ?: 0);
+            if ($subjectId === 0) {
+                $insSub->execute([$name]);
+                $subjectId = (int) $pdo->lastInsertId();
+            }
+
+            $findItem->execute([$planId, $subjectId]);
+            $itemId = (int) ($findItem->fetchColumn() ?: 0);
+            if ($itemId === 0) {
+                $isUp = str_starts_with($name, 'УП ');
+                $isPp = str_starts_with($name, 'ПП ');
+                $isMdk = str_starts_with($name, 'МДК ');
+                if ($isUp || $isPp) {
+                    $itemType = 'practice';
+                    $practiceKind = $isUp ? 'up' : 'pp';
+                } elseif ($isMdk) {
+                    $itemType = 'mdk';
+                    $practiceKind = null;
+                } else {
+                    $itemType = 'subject';
+                    $practiceKind = null;
+                }
+                $insItem->execute([
+                    $planId,
+                    $subjectId,
+                    $itemType,
+                    $practiceKind,
+                    $semester,
+                    $sort + 1,
+                ]);
+                $itemId = (int) $pdo->lastInsertId();
+            }
+
+            $sort++;
+            $insASub->execute([$archiveId, $groupId, $itemId, $name, $sort]);
+            foreach ($studentIds as $studentId) {
+                $insGrade->execute([$archiveId, $groupId, $studentId, $itemId]);
+            }
+        }
+
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        return ['success' => false, 'error' => 'Не удалось добавить предметы: ' . $e->getMessage()];
+    }
+
+    save_archive_gradebook_summary_stats($archiveId);
+
+    return [
+        'success' => true,
+        'added' => count($toAdd),
+        'skipped' => count($subjectNames) - count($toAdd),
+        'archive_id' => $archiveId,
+        'group_id' => $groupId,
+        'added_names' => $toAdd,
+    ];
 }
