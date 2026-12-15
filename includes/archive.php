@@ -419,7 +419,8 @@ function archive_journals_for_period(string $academicYear, string $semester, boo
 
                 $lessons = get_journal_lessons($curriculumItemId);
                 $journalGrades = get_journal_grades($curriculumItemId);
-                $totals = build_journal_totals($students, $lessons, $journalGrades, $config);
+                $isPass = curriculum_item_is_pass_mode($subject);
+                $totals = build_journal_totals($students, $lessons, $journalGrades, $config, $isPass);
                 $ktpTopics = get_ktp_topics_with_progress($curriculumItemId);
 
                 foreach ($ktpTopics as $index => $topic) {

@@ -70,6 +70,8 @@ function build_gradebook_composite_fill_map_journal(
 
         $partGradesByChild = [];
         $childMeta = [];
+        $parentMeta = get_curriculum_item_by_id($itemId) ?? $subject;
+        $parentHasPa = curriculum_item_has_attestation($parentMeta);
         foreach ($children as $child) {
             $childId = (int) $child['id'];
             $childMeta[] = [
@@ -88,14 +90,16 @@ function build_gradebook_composite_fill_map_journal(
             }
         }
 
-        $parentLessons = get_journal_lessons($itemId);
-        $parentGrades = get_journal_grades($itemId);
         $paByStudent = [];
-        foreach ($students as $student) {
-            $studentId = (int) $student['id'];
-            $paByStudent[$studentId] = gradebook_composite_pa_from_marks(
-                collect_attestation_marks($parentLessons, $parentGrades[$studentId] ?? [])
-            );
+        if ($parentHasPa) {
+            $parentLessons = get_journal_lessons($itemId);
+            $parentGrades = get_journal_grades($itemId);
+            foreach ($students as $student) {
+                $studentId = (int) $student['id'];
+                $paByStudent[$studentId] = gradebook_composite_pa_from_marks(
+                    collect_attestation_marks($parentLessons, $parentGrades[$studentId] ?? [])
+                );
+            }
         }
 
         $result[$itemId] = gradebook_composite_fill_pack(
@@ -106,7 +110,9 @@ function build_gradebook_composite_fill_map_journal(
             $partGradesByChild,
             $paByStudent,
             $studentCount,
-            $igoIds
+            $igoIds,
+            null,
+            $parentHasPa
         );
     }
 
@@ -136,6 +142,13 @@ function build_gradebook_composite_fill_map_manual_brs(
     require_once __DIR__ . '/../modules/manual_brs/includes/data.php';
     manual_brs_ensure_schema();
 
+    foreach ($subjects as $subject) {
+        $preId = (int) ($subject['curriculum_item_id'] ?? 0);
+        if ($preId > 0) {
+            manual_brs_transfer_parent_pa_to_parts($preId);
+        }
+    }
+
     $batch = manual_brs_build_grade_batch_context($academicYear, $semester, $subjects);
     $studentCount = count($students);
     $result = [];
@@ -152,19 +165,26 @@ function build_gradebook_composite_fill_map_manual_brs(
 
         $childMeta = [];
         $partGradesByChild = [];
+        $parentMeta = get_curriculum_item_by_id($itemId)
+            ?? ($batch['items'][$itemId] ?? $subject);
+        $parentHasPa = function_exists('curriculum_item_has_attestation')
+            && curriculum_item_has_attestation($parentMeta);
         foreach ($children as $child) {
             $childId = (int) $child['id'];
             $childMeta[] = [
                 'curriculum_item_id' => $childId,
                 'subject_name' => (string) ($child['subject_name'] ?? 'Раздел'),
             ];
+            $childHasPa = function_exists('curriculum_item_has_attestation')
+                && curriculum_item_has_attestation($child);
             foreach ($students as $student) {
                 $studentId = (int) $student['id'];
                 $points = $batch['calc'][$childId][$studentId]['points'] ?? null;
+                $childPa = $childHasPa ? ($batch['pa'][$childId][$studentId] ?? null) : null;
                 $childSem = manual_brs_semester_total(
                     $points !== null ? (float) $points : null,
                     null,
-                    null
+                    $childPa
                 );
                 $partGradesByChild[$childId][$studentId] = $childSem['grade'] !== null
                     ? (int) $childSem['grade']
@@ -175,6 +195,10 @@ function build_gradebook_composite_fill_map_manual_brs(
         $paByStudent = [];
         foreach ($students as $student) {
             $studentId = (int) $student['id'];
+            if (!$parentHasPa) {
+                $paByStudent[$studentId] = null;
+                continue;
+            }
             $pa = $batch['pa'][$itemId][$studentId] ?? null;
             $paByStudent[$studentId] = $pa !== null ? (float) $pa : null;
         }
@@ -190,7 +214,8 @@ function build_gradebook_composite_fill_map_manual_brs(
             $igoIds,
             static function (?int $base, $paPoints): ?int {
                 return manual_brs_resolve_composite_with_pa_points($base, $paPoints);
-            }
+            },
+            $parentHasPa
         );
     }
 
@@ -238,13 +263,16 @@ function gradebook_composite_fill_pack(
     array $paByStudent,
     int $studentCount,
     array $igoIds = [],
-    ?callable $resolveFinal = null
+    ?callable $resolveFinal = null,
+    bool $hasPa = true
 ): array {
+    unset($studentCount);
     $sectionsTotal = count($childMeta);
     $sectionsComplete = 0;
     $sectionFilledCounts = [];
+    $fillTotal = 0;
 
-    foreach ($childMeta as $child) {
+    foreach ($childMeta as $index => $child) {
         $childId = (int) $child['curriculum_item_id'];
         $filled = 0;
         $required = 0;
@@ -261,6 +289,9 @@ function gradebook_composite_fill_pack(
             }
         }
         $sectionFilledCounts[$childId] = $filled;
+        if ($index === 0) {
+            $fillTotal = $required;
+        }
         if ($required === 0 || $filled === $required) {
             $sectionsComplete++;
         }
@@ -285,9 +316,9 @@ function gradebook_composite_fill_pack(
                 $partGrades[] = $grade;
             }
         }
-        $paGrade = $paByStudent[$studentId] ?? null;
+        $paGrade = $hasPa ? ($paByStudent[$studentId] ?? null) : null;
         $isIgo = isset($igoIds[$studentId]);
-        if (!($isIgo && $paGrade === null)) {
+        if ($hasPa && !($isIgo && $paGrade === null)) {
             $paRequired++;
             if ($paGrade !== null) {
                 $paFilled++;
@@ -314,8 +345,12 @@ function gradebook_composite_fill_pack(
     }
 
     $hasSectionGaps = $sectionsComplete < $sectionsTotal;
-    $hasPaGaps = $paRequired > 0 && $paFilled < $paRequired;
+    $hasPaGaps = $hasPa && $paRequired > 0 && $paFilled < $paRequired;
     $hasGaps = $hasSectionGaps || $hasPaGaps;
+    $statusLabel = sprintf('разделы %d/%d', $sectionsComplete, $sectionsTotal);
+    if ($hasPa) {
+        $statusLabel .= sprintf(' · ПА %d/%d', $paFilled, $paRequired);
+    }
 
     return [
         'curriculum_item_id' => $itemId,
@@ -324,19 +359,15 @@ function gradebook_composite_fill_pack(
         'sections_complete' => $sectionsComplete,
         'sections_total' => $sectionsTotal,
         'section_filled_counts' => $sectionFilledCounts,
+        'fill_total' => $fillTotal,
+        'has_pa' => (bool) $hasPa,
         'pa_filled' => $paFilled,
         'pa_total' => $paRequired,
         'has_section_gaps' => $hasSectionGaps,
         'has_pa_gaps' => $hasPaGaps,
         'has_gaps' => $hasGaps,
         'rows' => $rows,
-        'status_label' => sprintf(
-            'разделы %d/%d · ПА %d/%d',
-            $sectionsComplete,
-            $sectionsTotal,
-            $paFilled,
-            $paRequired
-        ),
+        'status_label' => $statusLabel,
     ];
 }
 

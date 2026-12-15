@@ -102,10 +102,20 @@ function get_curriculum_item_children(int $parentItemId, ?string $semester = nul
         return [];
     }
 
+    $extraCols = '';
+    if (function_exists('curriculum_items_has_column')) {
+        if (curriculum_items_has_column('grading_mode')) {
+            $extraCols .= ', ci.grading_mode';
+        }
+        if (curriculum_items_has_column('attestation_form')) {
+            $extraCols .= ', ci.attestation_form';
+        }
+    }
+
     $stmt = db()->prepare(
         'SELECT ci.id, ci.curriculum_plan_id, ci.subject_id, ci.teacher_id, ci.semester, ci.sort_order,
                 ci.item_type, ci.module_id, ci.parent_item_id, ci.practice_kind, ci.component_index,
-                ci.start_abs_semester, ci.end_abs_semester,
+                ci.start_abs_semester, ci.end_abs_semester' . $extraCols . ',
                 sub.name AS subject_name,
                 u.full_name AS teacher_name
          FROM curriculum_items ci
@@ -339,6 +349,11 @@ function resolve_composite_parent_grade_from_journal(
     }
 
     $base = aggregate_composite_part_grades($partGrades);
+    $parentItem = get_curriculum_item_by_id($parentItemId);
+    if (!curriculum_item_has_attestation($parentItem)) {
+        return resolve_composite_final_grade($base, null);
+    }
+
     $parentLessons = get_journal_lessons($parentItemId);
     $parentGrades = get_journal_grades($parentItemId);
     $studentGrades = $parentGrades[$studentId] ?? [];
@@ -462,7 +477,8 @@ function add_curriculum_item_part(
     int $parentItemId,
     string $subjectName,
     ?int $teacherId = null,
-    ?string $semester = null
+    ?string $semester = null,
+    $attestationForm = null
 ): array {
     ensure_curriculum_composites_schema();
     $parent = get_curriculum_item_by_id($parentItemId);
@@ -544,9 +560,18 @@ function add_curriculum_item_part(
         throw $e;
     }
 
+    $newId = (int) db()->lastInsertId();
+    $attCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'attestation_form'")->fetch();
+    if ($attCol && $newId > 0) {
+        db()->prepare('UPDATE curriculum_items SET attestation_form = ? WHERE id = ?')
+            ->execute([normalize_curriculum_attestation_form($attestationForm), $newId]);
+    }
+
+    curriculum_transfer_manual_brs_pa_if_needed($parentItemId);
+
     return [
         'success' => true,
-        'curriculum_item_id' => (int) db()->lastInsertId(),
+        'curriculum_item_id' => $newId,
     ];
 }
 
@@ -554,7 +579,8 @@ function update_curriculum_item_part(
     int $partItemId,
     string $subjectName,
     ?int $teacherId = null,
-    ?string $semester = null
+    ?string $semester = null,
+    $attestationForm = null
 ): array {
     ensure_curriculum_composites_schema();
     $item = get_curriculum_item_by_id($partItemId);
@@ -593,18 +619,36 @@ function update_curriculum_item_part(
         ];
     }
 
+    $attCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'attestation_form'")->fetch();
+    $attestationForm = normalize_curriculum_attestation_form($attestationForm);
+
     try {
-        $stmt = db()->prepare(
-            'UPDATE curriculum_items
-             SET subject_id = ?, teacher_id = ?, semester = ?
-             WHERE id = ? AND parent_item_id IS NOT NULL'
-        );
-        $stmt->execute([
-            $subjectId,
-            $teacherCheck['teacher_id'],
-            $semester,
-            $partItemId,
-        ]);
+        if ($attCol) {
+            $stmt = db()->prepare(
+                'UPDATE curriculum_items
+                 SET subject_id = ?, teacher_id = ?, semester = ?, attestation_form = ?
+                 WHERE id = ? AND parent_item_id IS NOT NULL'
+            );
+            $stmt->execute([
+                $subjectId,
+                $teacherCheck['teacher_id'],
+                $semester,
+                $attestationForm,
+                $partItemId,
+            ]);
+        } else {
+            $stmt = db()->prepare(
+                'UPDATE curriculum_items
+                 SET subject_id = ?, teacher_id = ?, semester = ?
+                 WHERE id = ? AND parent_item_id IS NOT NULL'
+            );
+            $stmt->execute([
+                $subjectId,
+                $teacherCheck['teacher_id'],
+                $semester,
+                $partItemId,
+            ]);
+        }
     } catch (PDOException $e) {
         if ((int) ($e->errorInfo[1] ?? 0) === 1062) {
             return [
@@ -613,6 +657,11 @@ function update_curriculum_item_part(
             ];
         }
         throw $e;
+    }
+
+    $parentId = (int) ($item['parent_item_id'] ?? 0);
+    if ($parentId > 0) {
+        curriculum_transfer_manual_brs_pa_if_needed($parentId);
     }
 
     return ['success' => true];

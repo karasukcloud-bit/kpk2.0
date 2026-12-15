@@ -726,8 +726,10 @@ function characteristic_student_grades_info(int $studentId, int $groupId): array
             if ($itemId < 1 || !isset($studentGrades[$itemId])) {
                 continue;
             }
-            $grade = (int) $studentGrades[$itemId];
-            if ($grade < 2 || $grade > 5) {
+            $grade = function_exists('gradebook_countable_grade')
+                ? gradebook_countable_grade($studentGrades[$itemId], $subject)
+                : (int) $studentGrades[$itemId];
+            if ($grade === null || $grade < 2 || $grade > 5) {
                 continue;
             }
             $values[] = $grade;

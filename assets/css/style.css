@@ -4014,6 +4014,12 @@ body {
     color: #16a34a;
 }
 
+.journal-total__grade--pass-text {
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
 .journal-total__points {
     display: block;
     font-weight: 400;

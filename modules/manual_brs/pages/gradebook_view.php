@@ -202,12 +202,8 @@ require __DIR__ . '/../../../includes/header.php';
                                     'manual_brs'
                                 );
                                 $studentCount = (int) ($status['students'] ?? 0);
-                                $compositeGaps = group_composite_gap_flags(
-                                    $gId,
-                                    $year,
-                                    $semester,
-                                    'manual_brs'
-                                );
+                                $compositeGaps = $status['composite_gaps']
+                                    ?? ['sections' => false, 'pa' => false];
                                 ?>
                                 <tr>
                                     <td><?= $index + 1 ?></td>
@@ -365,10 +361,13 @@ require __DIR__ . '/../../../includes/header.php';
                                 <?php
                                 $itemId = (int) $subject['curriculum_item_id'];
                                 $value = $studentGrades[$itemId] ?? null;
+                                $cellPass = curriculum_item_is_pass_mode($subject);
                                 $isTwo = $value !== null && (int) $value === 2;
                                 ?>
                                 <td class="gradebook-table__cell gradebook-table__grade-cell<?= $isTwo ? ' gradebook-grade--two' : '' ?><?= $value === null && $isIgo ? ' gradebook-grade--igo' : '' ?>">
-                                    <?= $value !== null ? e((string) $value) : e(gradebook_empty_cell_label($isIgo)) ?>
+                                    <?= $value !== null
+                                        ? e(format_gradebook_cell_grade($value, $cellPass))
+                                        : e(gradebook_empty_cell_label($isIgo)) ?>
                                 </td>
                                 <?php endforeach; ?>
                             </tr>

@@ -111,8 +111,9 @@ function manual_brs_average(array $marks): ?float
     return round(array_sum($marks) / count($marks), 2);
 }
 
-function manual_brs_points_to_grade(float $points, array $brs): int
+function manual_brs_points_to_grade(float $points, ?array $brs = null): int
 {
+    $brs = $brs ?? manual_brs_weights();
     if (function_exists('brs_points_to_grade')) {
         return brs_points_to_grade($points, $brs);
     }
@@ -322,18 +323,21 @@ function manual_brs_normalize_pa_points(mixed $raw): ?float
 
 /**
  * Итог составной дисциплины: база по разделам (оценка) + ПА в баллах.
- * Раздел «2» → итог 2. ПА &lt; 60 → итог 2. Иначе среднее mid-баллов базы и ПА.
+ * Раздел «2» → итог 2. ПА &lt; scale_3 → итог 2. Иначе среднее mid-баллов базы и ПА.
  */
 function manual_brs_resolve_composite_with_pa_points(?int $baseGrade, ?float $paPoints, ?array $brs = null): ?int
 {
     $brs = $brs ?? manual_brs_weights();
     $base = ($baseGrade !== null && $baseGrade >= 2 && $baseGrade <= 5) ? $baseGrade : null;
     $paPoints = manual_brs_normalize_pa_points($paPoints);
+    $paFailThreshold = function_exists('brs_pass_threshold')
+        ? brs_pass_threshold($brs)
+        : (float) ($brs['scale_3'] ?? 60.0);
 
     if ($base === 2) {
         return 2;
     }
-    if ($paPoints !== null && $paPoints < 60) {
+    if ($paPoints !== null && $paPoints < $paFailThreshold) {
         return 2;
     }
     if ($base !== null && $paPoints !== null) {
@@ -502,7 +506,8 @@ function manual_brs_semester_total(
     ?float $pointsA,
     ?float $pointsB = null,
     $paPoints = null,
-    ?array $brs = null
+    ?array $brs = null,
+    bool $isPass = false
 ): array {
     $brs = $brs ?? manual_brs_weights();
     $values = [];
@@ -521,6 +526,10 @@ function manual_brs_semester_total(
     }
 
     $paPoints = manual_brs_normalize_pa_points($paPoints);
+    // Порог «незачёта» ПА — баллы за «3» по шкале БРС (scale_3).
+    $paFailThreshold = function_exists('brs_pass_threshold')
+        ? brs_pass_threshold($brs)
+        : (float) ($brs['scale_3'] ?? 60.0);
 
     if ($paPoints === null) {
         if ($brsGrade === null) {
@@ -546,10 +555,12 @@ function manual_brs_semester_total(
         $finalPoints = $semesterPoints !== null
             ? round(($semesterPoints + $paPoints) / 2.0, 1)
             : $paPoints;
-        $finalGrade = $paPoints < 60.0
+        $finalGrade = $paPoints < $paFailThreshold
             ? 2
             : manual_brs_points_to_grade($finalPoints, $brs);
-        $paAsGrade = $paPoints < 60.0 ? 2 : manual_brs_points_to_grade($paPoints, $brs);
+        $paAsGrade = $paPoints < $paFailThreshold
+            ? 2
+            : manual_brs_points_to_grade($paPoints, $brs);
 
         $result = [
             'points' => $finalPoints,
@@ -561,9 +572,19 @@ function manual_brs_semester_total(
         ];
     }
 
+    $result['is_pass'] = $isPass;
+    if ($isPass && $result['grade'] !== null) {
+        $passLabel = function_exists('pass_fail_label_from_grade')
+            ? pass_fail_label_from_grade((float) $result['grade'])
+            : ((int) $result['grade'] >= 3 ? 'Зачтено' : 'Не зачтено');
+        $result['display'] = $result['points'] !== null
+            ? manual_brs_format_number((float) $result['points'], 1) . ' → ' . $passLabel
+            : (string) $passLabel;
+    }
     $result['html'] = manual_brs_render_semester_html(
         $result['grade'] !== null ? (int) $result['grade'] : null,
-        $result['points'] !== null ? (float) $result['points'] : null
+        $result['points'] !== null ? (float) $result['points'] : null,
+        $isPass
     );
 
     return $result;
@@ -579,16 +600,28 @@ function manual_brs_period_display(?float $points, ?int $grade): string
 }
 
 /** HTML итога семестра в стиле электронного журнала. */
-function manual_brs_render_semester_html(?int $grade, ?float $points): string
+function manual_brs_render_semester_html(?int $grade, ?float $points, bool $isPass = false): string
 {
     if ($grade === null) {
         return '<span class="text-muted">—</span>';
     }
 
-    $gradeClass = max(2, min(5, $grade));
-    $gradeLabel = htmlspecialchars((string) $grade, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    if ($isPass) {
+        $passed = $grade >= 3;
+        $gradeClass = $passed ? 5 : 2;
+        $gradeLabel = htmlspecialchars(
+            $passed ? 'Зачтено' : 'Не зачтено',
+            ENT_QUOTES | ENT_SUBSTITUTE,
+            'UTF-8'
+        );
+        $passClass = ' journal-total__grade--pass-text';
+    } else {
+        $gradeClass = max(2, min(5, $grade));
+        $gradeLabel = htmlspecialchars((string) $grade, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $passClass = '';
+    }
     $html = '<div class="journal-total">'
-        . '<span class="journal-total__grade journal-total__grade--' . $gradeClass . '">'
+        . '<span class="journal-total__grade journal-total__grade--' . $gradeClass . $passClass . '">'
         . $gradeLabel
         . '</span>';
 

@@ -750,10 +750,12 @@ function manual_brs_build_grade_batch_context(
     array $subjects
 ): array {
     require_once __DIR__ . '/../../../includes/curriculum_composites.php';
+    require_once __DIR__ . '/../../../includes/curriculum.php';
     $semester = $semester === '2' ? '2' : '1';
     $periodId = manual_brs_period_for_semester($semester);
     $itemIds = [];
     $childrenByParent = [];
+    $itemsById = [];
 
     foreach ($subjects as $subject) {
         $itemId = (int) ($subject['curriculum_item_id'] ?? $subject['id'] ?? 0);
@@ -761,10 +763,15 @@ function manual_brs_build_grade_batch_context(
             continue;
         }
         $itemIds[] = $itemId;
+        // Полная карточка УП (у МДК из списка ведомости иногда нет attestation_form).
+        $full = get_curriculum_item_by_id($itemId);
+        $itemsById[$itemId] = $full !== null ? array_merge($subject, $full) : $subject;
         $children = get_curriculum_item_children($itemId, $semester);
         $childrenByParent[$itemId] = $children;
         foreach ($children as $child) {
-            $itemIds[] = (int) $child['id'];
+            $childId = (int) $child['id'];
+            $itemIds[] = $childId;
+            $itemsById[$childId] = $child;
         }
     }
 
@@ -777,50 +784,71 @@ function manual_brs_build_grade_batch_context(
         'calc' => manual_brs_load_period_grades_map($academicYear, $periodId, $itemIds),
         'pa' => manual_brs_get_attestations_map_multi($academicYear, $semester, $itemIds),
         'children' => $childrenByParent,
+        'items' => $itemsById,
     ];
 }
 
-/** Итог семестра из пакетного контекста (без SQL). */
+/** Итог семестра из пакетного контекста (без SQL на каждый вызов). */
 function manual_brs_resolve_from_batch(int $curriculumItemId, int $studentId, array $ctx): array
 {
     require_once __DIR__ . '/../../../includes/curriculum_composites.php';
+    require_once __DIR__ . '/../../../includes/curriculum.php';
     $pa = $ctx['pa'][$curriculumItemId][$studentId] ?? null;
     $children = $ctx['children'][$curriculumItemId] ?? [];
+    $item = $ctx['items'][$curriculumItemId] ?? null;
+    $parentHasPa = curriculum_item_has_attestation($item);
+    $parentPa = $parentHasPa ? $pa : null;
 
     if ($children !== []) {
         $partGrades = [];
         foreach ($children as $child) {
             $childId = (int) $child['id'];
             $points = $ctx['calc'][$childId][$studentId]['points'] ?? null;
+            $childPa = curriculum_item_has_attestation($child)
+                ? ($ctx['pa'][$childId][$studentId] ?? null)
+                : null;
             $childSem = manual_brs_semester_total(
                 $points !== null ? (float) $points : null,
                 null,
-                null
+                $childPa
             );
             if ($childSem['grade'] !== null) {
                 $partGrades[] = (int) $childSem['grade'];
             }
         }
         $base = aggregate_composite_part_grades($partGrades);
-        $grade = manual_brs_resolve_composite_with_pa_points($base, $pa);
+        $grade = manual_brs_resolve_composite_with_pa_points($base, $parentPa);
+        $isPass = $item !== null && manual_brs_item_is_pass($curriculumItemId, $item);
+        $paFailThreshold = function_exists('brs_pass_threshold') ? brs_pass_threshold() : 60.0;
+        $display = $grade !== null
+            ? ($isPass && function_exists('pass_fail_label_from_grade')
+                ? (string) pass_fail_label_from_grade((float) $grade)
+                : (string) $grade)
+            : '';
 
         return [
             'points' => null,
             'grade' => $grade,
             'brs_grade' => $base,
-            'pa_grade' => $pa !== null ? ($pa < 60 ? 2 : manual_brs_points_to_grade($pa)) : null,
-            'pa_points' => $pa,
-            'display' => $grade !== null ? (string) $grade : '',
-            'html' => manual_brs_render_semester_html($grade, null),
+            'pa_grade' => $parentPa !== null
+                ? ($parentPa < $paFailThreshold ? 2 : manual_brs_points_to_grade((float) $parentPa))
+                : null,
+            'pa_points' => $parentPa,
+            'display' => $display,
+            'is_pass' => $isPass,
+            'html' => manual_brs_render_semester_html($grade, null, $isPass),
         ];
     }
 
     $points = $ctx['calc'][$curriculumItemId][$studentId]['points'] ?? null;
+    $isPass = manual_brs_item_is_pass($curriculumItemId, $item);
 
     return manual_brs_semester_total(
         $points !== null ? (float) $points : null,
         null,
-        $pa
+        $parentPa,
+        null,
+        $isPass
     );
 }
 
@@ -920,7 +948,9 @@ function manual_brs_save_attestation(
     $oldPoints = manual_brs_get_attestation($academicYear, $semester, $curriculumItemId, $studentId);
 
     if ($points === null || $points === '') {
-        if ($isChildPart) {
+        require_once __DIR__ . '/../../../includes/curriculum.php';
+        // Раздел без ПА: очистку игнорируем (legacy). С ПА — удаляем запись.
+        if ($isChildPart && ($item === null || !curriculum_item_has_attestation($item))) {
             return ['success' => true, 'points' => null, 'grade' => null];
         }
         $stmt = db()->prepare(
@@ -943,10 +973,13 @@ function manual_brs_save_attestation(
         return ['success' => true, 'points' => null, 'grade' => null];
     }
 
-    if ($isChildPart) {
+    require_once __DIR__ . '/../../../includes/curriculum.php';
+    if ($item !== null && !curriculum_item_has_attestation($item)) {
         return [
             'success' => false,
-            'error' => 'ПА выставляется по родительской дисциплине (МДК / БВС), а не по разделу.',
+            'error' => $isChildPart
+                ? 'У этого раздела ПА не предусмотрена (задайте форму ПА в учебном плане).'
+                : 'У этой дисциплины ПА не предусмотрена.',
         ];
     }
 
@@ -955,7 +988,13 @@ function manual_brs_save_attestation(
         return ['success' => false, 'error' => 'ПА: баллы от 0 до 100 или пусто.'];
     }
 
-    $gradeFromPoints = $points < 60.0 ? 2 : manual_brs_points_to_grade($points, manual_brs_weights());
+    $brsWeights = manual_brs_weights();
+    $paFailThreshold = function_exists('brs_pass_threshold')
+        ? brs_pass_threshold($brsWeights)
+        : (float) ($brsWeights['scale_3'] ?? 60.0);
+    $gradeFromPoints = $points < $paFailThreshold
+        ? 2
+        : manual_brs_points_to_grade($points, $brsWeights);
     $hasPoints = (bool) db()->query("SHOW COLUMNS FROM manual_brs_attestations LIKE 'points'")->fetch();
     if ($hasPoints) {
         $stmt = db()->prepare(
@@ -989,8 +1028,119 @@ function manual_brs_save_attestation(
 }
 
 /**
+ * ПА родителя выключена, у раздела(ов) включена — перенести баллы ПА с родителя на разделы.
+ * Уже заполненную ПА раздела не перезаписывает. После переноса записи родителя удаляются.
+ *
+ * @return array{transferred:int,targets:list<int>,deleted_parent:int}
+ */
+function manual_brs_transfer_parent_pa_to_parts(int $parentItemId): array
+{
+    $out = ['transferred' => 0, 'targets' => [], 'deleted_parent' => 0];
+    if ($parentItemId <= 0) {
+        return $out;
+    }
+
+    require_once __DIR__ . '/../../../includes/curriculum.php';
+    require_once __DIR__ . '/../../../includes/curriculum_composites.php';
+
+    $parent = get_curriculum_item_by_id($parentItemId);
+    if ($parent === null || curriculum_item_has_attestation($parent)) {
+        return $out;
+    }
+
+    $targets = [];
+    foreach (get_curriculum_item_children($parentItemId, null) as $child) {
+        if (curriculum_item_has_attestation($child)) {
+            $targets[] = (int) $child['id'];
+        }
+    }
+    if ($targets === []) {
+        return $out;
+    }
+
+    if (!db()->query("SHOW TABLES LIKE 'manual_brs_attestations'")->fetch()) {
+        return $out;
+    }
+
+    $hasPoints = (bool) db()->query("SHOW COLUMNS FROM manual_brs_attestations LIKE 'points'")->fetch();
+    $select = $hasPoints
+        ? 'academic_year, semester, student_id, grade, points'
+        : 'academic_year, semester, student_id, grade';
+    $src = db()->prepare(
+        "SELECT {$select} FROM manual_brs_attestations WHERE curriculum_item_id = ?"
+    );
+    $src->execute([$parentItemId]);
+    $rows = $src->fetchAll(PDO::FETCH_ASSOC);
+    if ($rows === []) {
+        return $out;
+    }
+
+    $existsStmt = db()->prepare(
+        'SELECT 1 FROM manual_brs_attestations
+         WHERE academic_year = ? AND semester = ?
+           AND curriculum_item_id = ? AND student_id = ?
+         LIMIT 1'
+    );
+    if ($hasPoints) {
+        $ins = db()->prepare(
+            'INSERT INTO manual_brs_attestations
+             (academic_year, semester, curriculum_item_id, student_id, grade, points)
+             VALUES (?, ?, ?, ?, ?, ?)'
+        );
+    } else {
+        $ins = db()->prepare(
+            'INSERT INTO manual_brs_attestations
+             (academic_year, semester, curriculum_item_id, student_id, grade)
+             VALUES (?, ?, ?, ?, ?)'
+        );
+    }
+
+    foreach ($targets as $targetId) {
+        $out['targets'][] = $targetId;
+        foreach ($rows as $row) {
+            $year = (string) $row['academic_year'];
+            $sem = (string) $row['semester'] === '2' ? '2' : '1';
+            $studentId = (int) $row['student_id'];
+            $existsStmt->execute([$year, $sem, $targetId, $studentId]);
+            if ($existsStmt->fetchColumn()) {
+                continue;
+            }
+            $grade = $row['grade'] !== null ? (int) $row['grade'] : null;
+            if ($hasPoints) {
+                $points = $row['points'] !== null ? (float) $row['points'] : null;
+                $ins->execute([$year, $sem, $targetId, $studentId, $grade, $points]);
+            } else {
+                $ins->execute([$year, $sem, $targetId, $studentId, $grade]);
+            }
+            $out['transferred']++;
+        }
+    }
+
+    $del = db()->prepare('DELETE FROM manual_brs_attestations WHERE curriculum_item_id = ?');
+    $del->execute([$parentItemId]);
+    $out['deleted_parent'] = $del->rowCount();
+
+    return $out;
+}
+
+/**
  * Итог семестра: для родителя с разделами — агрегация разделов + ПА родителя.
  */
+function manual_brs_item_is_pass(int $curriculumItemId, ?array $item = null): bool
+{
+    if ($item === null) {
+        $item = get_curriculum_item_by_id($curriculumItemId);
+    }
+    if ($item === null) {
+        return false;
+    }
+    if (function_exists('curriculum_item_is_pass_mode')) {
+        return curriculum_item_is_pass_mode($item);
+    }
+
+    return (($item['grading_mode'] ?? 'grade') === 'pass');
+}
+
 function manual_brs_resolve_semester_grade(
     string $academicYear,
     string $semester,
@@ -998,38 +1148,73 @@ function manual_brs_resolve_semester_grade(
     int $studentId
 ): array {
     require_once __DIR__ . '/../../../includes/curriculum_composites.php';
+    require_once __DIR__ . '/../../../includes/grading.php';
     $periods = [manual_brs_period_for_semester($semester)];
     $periodId = $periods[0];
     $paMap = manual_brs_get_attestations_map($academicYear, $semester, $curriculumItemId);
     $pa = $paMap[$studentId] ?? null;
+    $isPass = manual_brs_item_is_pass($curriculumItemId);
+    $paFailThreshold = brs_pass_threshold();
+
+    require_once __DIR__ . '/../../../includes/curriculum.php';
+    $itemMeta = get_curriculum_item_by_id($curriculumItemId);
+    $parentHasPa = curriculum_item_has_attestation($itemMeta);
+    $parentPa = $parentHasPa ? $pa : null;
 
     if (curriculum_item_has_children($curriculumItemId, $semester)) {
+        $children = get_curriculum_item_children($curriculumItemId, $semester);
+        $childIdsWithPa = [];
+        foreach ($children as $child) {
+            if (curriculum_item_has_attestation($child)) {
+                $childIdsWithPa[] = (int) $child['id'];
+            }
+        }
+        $childPaAll = $childIdsWithPa !== []
+            ? manual_brs_get_attestations_map_multi($academicYear, $semester, $childIdsWithPa)
+            : [];
         $partGrades = [];
-        foreach (get_curriculum_item_children($curriculumItemId, $semester) as $child) {
+        foreach ($children as $child) {
             $childId = (int) $child['id'];
             $periodData = manual_brs_points_for_periods($academicYear, $childId, $studentId, $periods);
-            $childSem = manual_brs_semester_total($periodData[$periodId]['points'] ?? null, null, null);
+            $childPa = $childPaAll[$childId][$studentId] ?? null;
+            $childSem = manual_brs_semester_total(
+                $periodData[$periodId]['points'] ?? null,
+                null,
+                $childPa
+            );
             if ($childSem['grade'] !== null) {
                 $partGrades[] = (int) $childSem['grade'];
             }
         }
         $base = aggregate_composite_part_grades($partGrades);
-        $grade = manual_brs_resolve_composite_with_pa_points($base, $pa);
+        $grade = manual_brs_resolve_composite_with_pa_points($base, $parentPa);
+        $display = $grade !== null
+            ? ($isPass ? (string) pass_fail_label_from_grade((float) $grade) : (string) $grade)
+            : '';
 
         return [
             'points' => null,
             'grade' => $grade,
             'brs_grade' => $base,
-            'pa_grade' => $pa !== null ? ($pa < 60 ? 2 : manual_brs_points_to_grade($pa)) : null,
-            'pa_points' => $pa,
-            'display' => $grade !== null ? (string) $grade : '',
-            'html' => manual_brs_render_semester_html($grade, null),
+            'pa_grade' => $parentPa !== null
+                ? ($parentPa < $paFailThreshold ? 2 : manual_brs_points_to_grade((float) $parentPa))
+                : null,
+            'pa_points' => $parentPa,
+            'display' => $display,
+            'is_pass' => $isPass,
+            'html' => manual_brs_render_semester_html($grade, null, $isPass),
         ];
     }
 
     $periodData = manual_brs_points_for_periods($academicYear, $curriculumItemId, $studentId, $periods);
 
-    return manual_brs_semester_total($periodData[$periodId]['points'] ?? null, null, $pa);
+    return manual_brs_semester_total(
+        $periodData[$periodId]['points'] ?? null,
+        null,
+        $parentPa,
+        null,
+        $isPass
+    );
 }
 
 function manual_brs_build_student_rows(
@@ -1045,18 +1230,18 @@ function manual_brs_build_student_rows(
     $paMap = manual_brs_get_attestations_map($academicYear, $semester, $curriculumItemId);
     $brs = manual_brs_weights();
     require_once __DIR__ . '/../../../includes/curriculum_composites.php';
+    require_once __DIR__ . '/../../../includes/curriculum.php';
     $isCompositeParent = curriculum_item_has_children($curriculumItemId, $semester);
-    $isPart = false;
     $itemMeta = get_curriculum_item_by_id($curriculumItemId);
-    if ($itemMeta !== null) {
-        $isPart = (int) ($itemMeta['parent_item_id'] ?? 0) > 0;
-    }
+    $isPart = $itemMeta !== null && (int) ($itemMeta['parent_item_id'] ?? 0) > 0;
+    $hasPa = curriculum_item_has_attestation($itemMeta);
+    $isPass = manual_brs_item_is_pass($curriculumItemId, $itemMeta);
     $rows = [];
 
     foreach ($students as $student) {
         $studentId = (int) $student['id'];
         $entry = $entries[$studentId] ?? null;
-        $paPoints = $isPart ? null : ($paMap[$studentId] ?? null);
+        $paPoints = $hasPa ? ($paMap[$studentId] ?? null) : null;
 
         if ($isCompositeParent) {
             $sem = manual_brs_resolve_semester_grade($academicYear, $semester, $curriculumItemId, $studentId);
@@ -1081,7 +1266,7 @@ function manual_brs_build_student_rows(
                 'activity_count' => 0,
                 'stages' => manual_brs_entry_stages(null),
                 'attestation_only' => true,
-                'hide_pa' => false,
+                'hide_pa' => !$hasPa,
             ];
             continue;
         }
@@ -1116,7 +1301,8 @@ function manual_brs_build_student_rows(
             $periodPoints !== null ? (float) $periodPoints : null,
             null,
             $paPoints,
-            $brs
+            $brs,
+            $isPass
         );
 
         $quickGrade = null;
@@ -1151,7 +1337,7 @@ function manual_brs_build_student_rows(
             'activity_count' => $entry ? (int) $entry['activity_count'] : 0,
             'stages' => manual_brs_entry_stages($entry),
             'attestation_only' => false,
-            'hide_pa' => $isPart,
+            'hide_pa' => !$hasPa,
         ];
     }
 

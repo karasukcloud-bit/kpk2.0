@@ -36,4 +36,10 @@ if (!empty($useAppShell) || !empty($useCuratorShell)) {
        rel="noopener noreferrer">
         Тестория
     </a>
+    <a href="<?= e(app_base_path()) ?>teacher/mindmap.php"
+       class="admin-tabs__item<?= $currentTeacherTab === 'mindmap' ? ' admin-tabs__item--active' : '' ?>"
+       target="_blank"
+       rel="noopener noreferrer">
+        Ментальные карты
+    </a>
 </nav>

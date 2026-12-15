@@ -53,6 +53,8 @@ $editFormData = [
     'semester' => '1',
     'teacher_id' => 0,
     'has_parts' => false,
+    'grading_mode' => 'grade',
+    'attestation_form' => null,
 ];
 $partFormData = [
     'item_id' => 0,
@@ -60,6 +62,7 @@ $partFormData = [
     'subject_name' => '',
     'teacher_id' => 0,
     'semester' => '1',
+    'attestation_form' => null,
 ];
 $moduleFormData = [
     'module_id' => 0,
@@ -76,6 +79,7 @@ $mdkFormData = [
     'teacher_id' => 0,
     'code' => '',
     'has_parts' => false,
+    'attestation_form' => null,
 ];
 $openPracticeModal = false;
 $practiceFormData = [
@@ -102,6 +106,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'semester' => (string) ($_POST['semester'] ?? '1'),
             'teacher_id' => (int) ($_POST['teacher_id'] ?? 0),
             'has_parts' => !empty($_POST['has_parts']),
+            'grading_mode' => !empty($_POST['grading_mode_pass']) ? 'pass' : 'grade',
+            'attestation_form' => normalize_curriculum_attestation_form($_POST['attestation_form'] ?? null),
         ];
     }
 
@@ -127,7 +133,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $planId,
                 $_POST['subject_name'] ?? '',
                 $_POST['semester'] ?? '',
-                (int) ($_POST['teacher_id'] ?? 0) ?: null
+                (int) ($_POST['teacher_id'] ?? 0) ?: null,
+                !empty($_POST['grading_mode_pass']) ? 'pass' : 'grade',
+                $_POST['attestation_form'] ?? null
             );
             if ($result['success'] && !empty($_POST['has_parts'])) {
                 $redirectManageParts = (int) ($result['id'] ?? 0);
@@ -138,7 +146,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $itemId,
                 $_POST['subject_name'] ?? '',
                 $_POST['semester'] ?? '',
-                (int) ($_POST['teacher_id'] ?? 0) ?: null
+                (int) ($_POST['teacher_id'] ?? 0) ?: null,
+                !empty($_POST['grading_mode_pass']) ? 'pass' : 'grade',
+                $_POST['attestation_form'] ?? null
             );
             if ($result['success'] && !empty($_POST['has_parts'])) {
                 $redirectManageParts = $itemId;
@@ -236,7 +246,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 (string) ($_POST['component_title'] ?? ''),
                 (int) ($_POST['start_abs_semester'] ?? 0),
                 (int) ($_POST['end_abs_semester'] ?? 0),
-                (int) ($_POST['teacher_id'] ?? 0) ?: null
+                (int) ($_POST['teacher_id'] ?? 0) ?: null,
+                $_POST['attestation_form'] ?? null
             );
             if ($result['success'] && !empty($_POST['has_parts'])) {
                 $redirectManageParts = $mdkItemId;
@@ -254,6 +265,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'teacher_id' => (int) ($_POST['teacher_id'] ?? 0),
                     'code' => (string) ($_POST['mdk_code'] ?? ''),
                     'has_parts' => !empty($_POST['has_parts']),
+                    'attestation_form' => normalize_curriculum_attestation_form($_POST['attestation_form'] ?? null),
                 ];
             }
         } elseif ($action === 'update_practice') {
@@ -287,7 +299,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $parentPartId,
                 $_POST['subject_name'] ?? '',
                 (int) ($_POST['teacher_id'] ?? 0) ?: null,
-                (string) ($_POST['semester'] ?? '1')
+                (string) ($_POST['semester'] ?? '1'),
+                $_POST['attestation_form'] ?? null
             );
             if ($result['success']) {
                 $redirectManageParts = $parentPartId;
@@ -298,7 +311,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 (int) ($_POST['item_id'] ?? 0),
                 $_POST['subject_name'] ?? '',
                 (int) ($_POST['teacher_id'] ?? 0) ?: null,
-                (string) ($_POST['semester'] ?? '')
+                (string) ($_POST['semester'] ?? ''),
+                $_POST['attestation_form'] ?? null
             );
             if ($result['success']) {
                 $redirectManageParts = $parentPartId;
@@ -310,6 +324,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'subject_name' => (string) ($_POST['subject_name'] ?? ''),
                     'teacher_id' => (int) ($_POST['teacher_id'] ?? 0),
                     'semester' => (string) ($_POST['semester'] ?? '1'),
+                    'attestation_form' => normalize_curriculum_attestation_form($_POST['attestation_form'] ?? null),
                 ];
             }
         } elseif ($action === 'delete_part') {
@@ -397,6 +412,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'semester' => (string) ($_POST['semester'] ?? '1'),
                 'teacher_id' => (int) ($_POST['teacher_id'] ?? 0),
                 'has_parts' => !empty($_POST['has_parts']),
+                'grading_mode' => !empty($_POST['grading_mode_pass']) ? 'pass' : 'grade',
+                'attestation_form' => normalize_curriculum_attestation_form($_POST['attestation_form'] ?? null),
             ];
         }
     }
@@ -583,6 +600,10 @@ require __DIR__ . '/../header.php';
             $addSemester = $addFailed ? (string) ($editFormData['semester'] ?? '1') : '1';
             $selectedTeacherId = $addFailed ? (int) ($editFormData['teacher_id'] ?? 0) : 0;
             $addHasParts = $addFailed && !empty($editFormData['has_parts']);
+            $addPassMode = $addFailed && (($editFormData['grading_mode'] ?? 'grade') === 'pass');
+            $addAttestationForm = $addFailed
+                ? normalize_curriculum_attestation_form($editFormData['attestation_form'] ?? null)
+                : null;
             ?>
 
             <div class="form__row">
@@ -633,6 +654,23 @@ require __DIR__ . '/../header.php';
                     В предмет входят внутренние разделы
                 </label>
                 <p class="text-muted form-hint">После добавления откроется форма для разделов (отдельные журналы, одна колонка в ведомости).</p>
+            </div>
+
+            <div class="form__group form__group--checkbox">
+                <label class="checkbox-label">
+                    <input type="checkbox" name="grading_mode_pass" value="1"
+                        <?= $addPassMode ? ' checked' : '' ?>>
+                    Зачёт (Зачтено / Не зачтено)
+                </label>
+                <p class="text-muted form-hint">Итог: «Зачтено» при оценке ≥ 3 (порог «3» шкалы БРС), иначе «Не зачтено». В журнале и ручном БРС — текст и баллы.</p>
+            </div>
+
+            <div class="form__group">
+                <label for="attestation_form">Промежуточная аттестация</label>
+                <select id="attestation_form" name="attestation_form">
+                    <?= render_curriculum_attestation_form_options($addAttestationForm) ?>
+                </select>
+                <p class="text-muted form-hint">«По умолчанию» — старые правила (у предмета/родителя ПА есть, у раздела — нет). Уже выставленные отметки не меняются.</p>
             </div>
 
             <div class="form__actions">
@@ -787,6 +825,7 @@ require __DIR__ . '/../header.php';
                                                         data-end-abs="<?= (int) $child['end_abs_semester'] ?>"
                                                         data-teacher-id="<?= (int) ($child['teacher_id'] ?? 0) ?>"
                                                         data-has-parts="<?= $mdkHasParts ? '1' : '0' ?>"
+                                                        data-attestation-form="<?= e((string) ($child['attestation_form'] ?? '')) ?>"
                                                     >Редактировать</button>
                                                     <form method="post" class="inline-form" onsubmit="return confirm('Удалить МДК?');">
                                                         <?= csrf_field() ?>
@@ -1138,6 +1177,20 @@ require __DIR__ . '/../header.php';
                 <p class="text-muted form-hint">После сохранения на вкладке «Предметы» откроется форма разделов.</p>
             </div>
 
+            <div class="form__group">
+                <label for="edit_mdk_attestation">Промежуточная аттестация</label>
+                <select
+                    id="edit_mdk_attestation"
+                    name="attestation_form"
+                    data-curriculum-mdk-attestation
+                >
+                    <?= render_curriculum_attestation_form_options(
+                        normalize_curriculum_attestation_form($mdkFormData['attestation_form'] ?? null)
+                    ) ?>
+                </select>
+                <p class="text-muted form-hint">«По умолчанию» — у МДК с разделами ПА есть. «Без ПА» скрывает карточку ПА в журнале и ручном БРС.</p>
+            </div>
+
             <div class="form__actions">
                 <button type="submit" class="btn btn--primary">Сохранить</button>
                 <button type="button" class="btn btn--ghost" data-curriculum-mdk-close>Отмена</button>
@@ -1366,6 +1419,33 @@ require __DIR__ . '/../header.php';
                 <p class="text-muted form-hint">После сохранения откроется форма добавления разделов.</p>
             </div>
 
+            <div class="form__group form__group--checkbox">
+                <label class="checkbox-label">
+                    <input
+                        type="checkbox"
+                        name="grading_mode_pass"
+                        value="1"
+                        data-curriculum-edit-grading-pass
+                        <?= (($editFormData['grading_mode'] ?? 'grade') === 'pass') ? ' checked' : '' ?>
+                    >
+                    Зачёт (Зачтено / Не зачтено)
+                </label>
+                <p class="text-muted form-hint">Итог: «Зачтено» при оценке ≥ 3 (порог «3» шкалы БРС).</p>
+            </div>
+
+            <div class="form__group">
+                <label for="edit_attestation_form">Промежуточная аттестация</label>
+                <select
+                    id="edit_attestation_form"
+                    name="attestation_form"
+                    data-curriculum-edit-attestation
+                >
+                    <?= render_curriculum_attestation_form_options(
+                        normalize_curriculum_attestation_form($editFormData['attestation_form'] ?? null)
+                    ) ?>
+                </select>
+            </div>
+
             <div class="form__actions">
                 <button type="submit" class="btn btn--primary">Сохранить</button>
                 <button type="button" class="btn btn--ghost" data-curriculum-edit-close>Отмена</button>
@@ -1437,6 +1517,20 @@ require __DIR__ . '/../header.php';
                     </option>
                     <?php endforeach; ?>
                 </select>
+            </div>
+
+            <div class="form__group">
+                <label for="edit_part_attestation_form">Промежуточная аттестация</label>
+                <select
+                    id="edit_part_attestation_form"
+                    name="attestation_form"
+                    data-curriculum-part-edit-attestation
+                >
+                    <?= render_curriculum_attestation_form_options(
+                        normalize_curriculum_attestation_form($partFormData['attestation_form'] ?? null)
+                    ) ?>
+                </select>
+                <p class="text-muted form-hint">По умолчанию у раздела ПА нет. Выберите форму, если ПА нужна по разделу.</p>
             </div>
 
             <div class="form__actions">

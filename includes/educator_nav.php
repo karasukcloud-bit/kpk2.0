@@ -26,7 +26,7 @@ if (!empty($useAppShell) || !empty($useCuratorShell)) {
     </a>
     <a href="weekday_attendance.php"
        class="admin-tabs__item<?= $currentEducatorTab === 'weekday_attendance' ? ' admin-tabs__item--active' : '' ?>">
-        По дням недели
+        Поиск пропусков
     </a>
     <a href="all_students.php"
        class="admin-tabs__item<?= $currentEducatorTab === 'all_students' ? ' admin-tabs__item--active' : '' ?>">

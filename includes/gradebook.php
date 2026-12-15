@@ -6,6 +6,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/curriculum.php';
 require_once __DIR__ . '/students.php';
 require_once __DIR__ . '/individual_schedule.php';
+require_once __DIR__ . '/grading.php';
 
 const GRADE_VALUES = [2, 3, 4, 5];
 
@@ -260,10 +261,14 @@ function get_gradebook_grades_from_journal(int $groupId, string $academicYear, s
         $hasChildren = curriculum_item_has_children($itemId, $semester);
 
         if ($hasChildren) {
+            $isPassParent = curriculum_item_is_pass_mode($subject);
             foreach ($students as $student) {
                 $studentId = (int) $student['id'];
                 $grade = resolve_composite_parent_grade_from_journal($itemId, $studentId, $semester);
                 if ($grade !== null) {
+                    if ($isPassParent) {
+                        $grade = (int) pass_fail_storage_grade((float) $grade);
+                    }
                     $result[$studentId][$itemId] = $grade;
                 }
             }
@@ -272,7 +277,8 @@ function get_gradebook_grades_from_journal(int $groupId, string $academicYear, s
 
         $lessons = get_journal_lessons($itemId);
         $journalGrades = get_journal_grades($itemId);
-        $totals = build_journal_totals($students, $lessons, $journalGrades, $config);
+        $isPass = curriculum_item_is_pass_mode($subject);
+        $totals = build_journal_totals($students, $lessons, $journalGrades, $config, $isPass);
 
         foreach ($totals as $studentId => $total) {
             $grade = resolve_journal_final_grade_for_gradebook($total);
@@ -287,14 +293,19 @@ function get_gradebook_grades_from_journal(int $groupId, string $academicYear, s
 
 function resolve_journal_final_grade_for_gradebook(array $total): ?int
 {
+    $isPass = !empty($total['is_pass']);
+
     if (($total['system'] ?? '') === 'brs') {
         if ($total['grade'] === null || $total['grade'] === '') {
             return null;
         }
 
         $grade = (int) round((float) $total['grade']);
+        if (!in_array($grade, GRADE_VALUES, true)) {
+            return null;
+        }
 
-        return in_array($grade, GRADE_VALUES, true) ? $grade : null;
+        return $isPass ? (int) pass_fail_storage_grade((float) $grade) : $grade;
     }
 
     if ($total['average'] === null && ($total['grade'] === null || $total['grade'] === '')) {
@@ -302,13 +313,27 @@ function resolve_journal_final_grade_for_gradebook(array $total): ?int
     }
 
     $value = $total['average'] ?? $total['grade'];
+    $grade = max(2, min(5, (int) round((float) $value)));
 
-    return max(2, min(5, (int) round((float) $value)));
+    return $isPass ? (int) pass_fail_storage_grade((float) $grade) : $grade;
+}
+
+function format_gradebook_cell_grade($grade, bool $isPass = false): string
+{
+    if ($grade === null || $grade === '') {
+        return '';
+    }
+    $value = (int) $grade;
+    if ($isPass) {
+        return is_pass_grade((float) $value) ? 'Зачтено' : 'Не зачтено';
+    }
+
+    return (string) $value;
 }
 
 /**
  * Статус заполнения ведомости группы за период.
- * @return array{complete: bool, empty: bool, filled: int, expected: int, students: int, subjects: int, source?: string}
+ * @return array{complete: bool, empty: bool, filled: int, expected: int, students: int, subjects: int, source?: string, composite_gaps?: array{sections: bool, pa: bool}}
  */
 function get_gradebook_completion_status(
     int $groupId,
@@ -318,11 +343,21 @@ function get_gradebook_completion_status(
 ): array {
     require_once __DIR__ . '/individual_schedule.php';
 
+    $source = $source === 'manual_brs' ? 'manual_brs' : 'journal';
+
+    // Список ведомостей ручного БРС: один проход (иначе на все группы ×2 пересчёта — зависание).
+    if ($source === 'manual_brs' && is_manual_brs_gradebook_active()) {
+        require_once __DIR__ . '/../modules/manual_brs/bootstrap.php';
+        require_once __DIR__ . '/../modules/manual_brs/includes/gradebook.php';
+        manual_brs_ensure_schema();
+
+        return manual_brs_group_list_status($groupId, $academicYear, $semester);
+    }
+
     $students = get_students_by_group($groupId);
     $subjects = get_group_curriculum_subjects($groupId, $academicYear, $semester);
     $studentCount = count($students);
     $subjectCount = count($subjects);
-    $source = $source === 'manual_brs' ? 'manual_brs' : 'journal';
 
     if ($studentCount === 0 || $subjectCount === 0) {
         return [
@@ -1167,7 +1202,10 @@ function build_gradebook_summary(
         foreach ($subjects as $subject) {
             $itemId = (int) $subject['curriculum_item_id'];
             if (isset($studentGrades[$itemId])) {
-                $grade = (int) $studentGrades[$itemId];
+                $grade = gradebook_countable_grade($studentGrades[$itemId], $subject);
+                if ($grade === null) {
+                    continue;
+                }
                 $values[] = $grade;
                 $filledGrades++;
                 $gradeSum += $grade;
@@ -1286,12 +1324,23 @@ function build_gradebook_student_lists(
                 continue;
             }
 
-            $grade = (int) $studentGrades[$itemId];
+            $grade = gradebook_countable_grade($studentGrades[$itemId], $subject);
+            if ($grade === null) {
+                continue;
+            }
             $values[] = $grade;
 
             if ($grade === 2) {
                 $twoSubjects[] = (string) $subject['subject_name'];
             }
+        }
+
+        if ($twoSubjects !== []) {
+            $withTwos[] = [
+                'student_id' => $studentId,
+                'full_name' => (string) $student['full_name'],
+                'subjects' => $twoSubjects,
+            ];
         }
 
         if (!$fullyGraded) {
@@ -1308,14 +1357,6 @@ function build_gradebook_student_lists(
                 'reason' => $reason,
             ];
             continue;
-        }
-
-        if ($twoSubjects !== []) {
-            $withTwos[] = [
-                'student_id' => $studentId,
-                'full_name' => (string) $student['full_name'],
-                'subjects' => $twoSubjects,
-            ];
         }
 
         $min = min($values);

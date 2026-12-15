@@ -47,7 +47,13 @@ if ($assignment !== null) {
     $lessons = get_journal_lessons($itemId);
     $ownGrades = get_journal_grades_for_student($itemId, $studentId);
     $grades = [$studentId => $ownGrades];
-    $totals = build_journal_totals([['id' => $studentId]], $lessons, $grades, $gradingConfig);
+    $totals = build_journal_totals(
+        [['id' => $studentId]],
+        $lessons,
+        $grades,
+        $gradingConfig,
+        curriculum_item_is_pass_mode($assignment)
+    );
 }
 
 $pageTitle = 'Электронный журнал';

@@ -131,6 +131,68 @@ function brs_points_to_grade(float $points, array $brs): int
     return 2;
 }
 
+/** Зачёт: порог «3» по шкале БРС (scale_3). */
+function brs_pass_threshold(?array $brs = null): float
+{
+    $brs = $brs ?? get_grading_config()['brs'];
+
+    return (float) ($brs['scale_3'] ?? 50.0);
+}
+
+function curriculum_item_is_pass_mode($itemOrMode): bool
+{
+    if (is_array($itemOrMode)) {
+        return (($itemOrMode['grading_mode'] ?? 'grade') === 'pass');
+    }
+
+    return $itemOrMode === 'pass';
+}
+
+/** Оценка ≥ 3 (баллы ≥ scale_3) → зачтено. */
+function is_pass_grade(?float $grade): bool
+{
+    return $grade !== null && $grade >= 3.0;
+}
+
+function pass_fail_label_from_grade(?float $grade): ?string
+{
+    if ($grade === null) {
+        return null;
+    }
+
+    return is_pass_grade($grade) ? 'Зачтено' : 'Не зачтено';
+}
+
+/** Для ведомости/архива: зачтено → 5, не зачтено → 2. */
+function pass_fail_storage_grade(?float $grade): ?int
+{
+    if ($grade === null) {
+        return null;
+    }
+
+    return is_pass_grade($grade) ? 5 : 2;
+}
+
+/**
+ * Числовая оценка для подсчётов (отличники, СОУ, средние):
+ * для зачёта — Зачтено→5, Не зачтено→2; иначе оценка как есть.
+ */
+function gradebook_countable_grade($grade, $subjectOrIsPass = false): ?int
+{
+    if ($grade === null || $grade === '') {
+        return null;
+    }
+    $value = (int) $grade;
+    if ($value < 2 || $value > 5) {
+        return null;
+    }
+    $isPass = is_bool($subjectOrIsPass)
+        ? $subjectOrIsPass
+        : curriculum_item_is_pass_mode($subjectOrIsPass);
+
+    return $isPass ? (int) pass_fail_storage_grade((float) $value) : $value;
+}
+
 function format_grading_number(float $value, int $decimals = 1): string
 {
     $formatted = number_format($value, $decimals, '.', '');
@@ -325,8 +387,13 @@ function calculate_brs_total(array $lessons, array $studentGrades, array $brs): 
     ];
 }
 
-function build_journal_totals(array $students, array $lessons, array $grades, ?array $config = null): array
-{
+function build_journal_totals(
+    array $students,
+    array $lessons,
+    array $grades,
+    ?array $config = null,
+    bool $isPass = false
+): array {
     $config = $config ?? get_grading_config();
     $totals = [];
     $baseLessons = journal_lessons_without_attestation($lessons);
@@ -342,10 +409,13 @@ function build_journal_totals(array $students, array $lessons, array $grades, ?a
             $finalGrade = apply_attestation_to_final_grade($baseGrade, $attestationMarks);
             $result['grade'] = $finalGrade;
             if ($finalGrade !== null && $result['points'] !== null) {
+                $passLabel = $isPass ? pass_fail_label_from_grade($finalGrade) : null;
                 $result['display'] = format_grading_number((float) $result['points'], 1)
-                    . ' → ' . format_grading_number($finalGrade, 1);
+                    . ' → ' . ($passLabel ?? format_grading_number($finalGrade, 1));
             } elseif ($finalGrade !== null) {
-                $result['display'] = format_grading_number($finalGrade, 1);
+                $result['display'] = $isPass
+                    ? (string) pass_fail_label_from_grade($finalGrade)
+                    : format_grading_number($finalGrade, 1);
             }
         } else {
             $result = calculate_traditional_total($baseLessons, $studentGrades);
@@ -353,34 +423,51 @@ function build_journal_totals(array $students, array $lessons, array $grades, ?a
             $finalGrade = apply_attestation_to_final_grade($baseGrade, $attestationMarks);
             $result['average'] = $finalGrade;
             $result['grade'] = $finalGrade;
-            $result['display'] = $finalGrade !== null ? format_grading_number($finalGrade, 1) : '';
+            if ($finalGrade !== null) {
+                $result['display'] = $isPass
+                    ? (string) pass_fail_label_from_grade($finalGrade)
+                    : format_grading_number($finalGrade, 1);
+            } else {
+                $result['display'] = '';
+            }
         }
 
+        $result['is_pass'] = $isPass;
         $totals[$studentId] = [
             'system' => $config['system'],
             'grade' => $result['grade'],
-            'points' => $result['points'],
-            'average' => $result['average'],
+            'points' => $result['points'] ?? null,
+            'average' => $result['average'] ?? null,
             'display' => $result['display'],
-            'html' => render_journal_total_html($config['system'], $result),
+            'is_pass' => $isPass,
+            'html' => render_journal_total_html($config['system'], $result, $isPass),
         ];
     }
 
     return $totals;
 }
 
-function render_journal_total_html(string $system, array $result): string
+function render_journal_total_html(string $system, array $result, bool $isPass = false): string
 {
+    $isPass = $isPass || !empty($result['is_pass']);
+
     if ($system === 'brs') {
         if ($result['grade'] === null) {
             return '';
         }
 
         $gradeValue = (float) $result['grade'];
-        $gradeClass = max(2, min(5, (int) round($gradeValue)));
-        $gradeLabel = htmlspecialchars(format_grading_number($gradeValue, 1), ENT_QUOTES, 'UTF-8');
+        $gradeClass = is_pass_grade($gradeValue) ? 5 : 2;
+        if (!$isPass) {
+            $gradeClass = max(2, min(5, (int) round($gradeValue)));
+        }
+        $gradeLabel = $isPass
+            ? htmlspecialchars((string) pass_fail_label_from_grade($gradeValue), ENT_QUOTES, 'UTF-8')
+            : htmlspecialchars(format_grading_number($gradeValue, 1), ENT_QUOTES, 'UTF-8');
+        $passClass = $isPass ? ' journal-total__grade--pass-text' : '';
         $html = '<div class="journal-total">'
-            . '<span class="journal-total__grade journal-total__grade--' . $gradeClass . '">' . $gradeLabel . '</span>';
+            . '<span class="journal-total__grade journal-total__grade--' . $gradeClass . $passClass . '">'
+            . $gradeLabel . '</span>';
 
         if ($result['points'] !== null) {
             $points = htmlspecialchars(format_grading_number((float) $result['points'], 1), ENT_QUOTES, 'UTF-8');
@@ -390,15 +477,21 @@ function render_journal_total_html(string $system, array $result): string
         return $html . '</div>';
     }
 
-    if ($result['average'] === null) {
+    if ($result['average'] === null && $result['grade'] === null) {
         return '';
     }
 
-    $average = (float) $result['average'];
-    $gradeClass = max(2, min(5, (int) round($average)));
-    $label = htmlspecialchars(format_grading_number($average, 1), ENT_QUOTES, 'UTF-8');
+    $average = (float) ($result['average'] ?? $result['grade']);
+    $gradeClass = $isPass
+        ? (is_pass_grade($average) ? 5 : 2)
+        : max(2, min(5, (int) round($average)));
+    $label = $isPass
+        ? htmlspecialchars((string) pass_fail_label_from_grade($average), ENT_QUOTES, 'UTF-8')
+        : htmlspecialchars(format_grading_number($average, 1), ENT_QUOTES, 'UTF-8');
+    $passClass = $isPass ? ' journal-total__grade--pass-text' : '';
 
     return '<div class="journal-total">'
-        . '<span class="journal-total__grade journal-total__grade--' . $gradeClass . '">' . $label . '</span>'
+        . '<span class="journal-total__grade journal-total__grade--' . $gradeClass . $passClass . '">'
+        . $label . '</span>'
         . '</div>';
 }

@@ -91,12 +91,8 @@ require __DIR__ . '/../includes/header.php';
                         $groupId = (int) $group['id'];
                         $status = get_gradebook_completion_status($groupId, $year, $semester, $source);
                         $studentCount = $status['students'];
-                        $compositeGaps = group_composite_gap_flags(
-                            $groupId,
-                            $year,
-                            $semester,
-                            $source
-                        );
+                        $compositeGaps = $status['composite_gaps']
+                            ?? group_composite_gap_flags($groupId, $year, $semester, $source);
                         ?>
                         <tr>
                             <td><?= $index + 1 ?></td>

@@ -157,30 +157,38 @@ function render_gradebook_composite_modals(array $compositeMap): void
             if (!item) {
                 return;
             }
+            const hasPa = item.has_pa === true;
             title.textContent = item.subject_name || 'Дисциплина';
             const gapParts = [];
             if (item.has_section_gaps) {
                 gapParts.push('незаполненные разделы');
             }
-            if (item.has_pa_gaps) {
+            if (hasPa && item.has_pa_gaps) {
                 gapParts.push('не выставлена ПА');
             }
+            const okLabel = hasPa ? 'разделы и ПА заполнены' : 'разделы заполнены';
             meta.textContent = (item.status_label || '')
                 + (gapParts.length
                     ? (' · ' + gapParts.join(', '))
-                    : ' · разделы и ПА заполнены');
+                    : (' · ' + okLabel));
 
+            const fillTotal = item.fill_total != null
+                ? item.fill_total
+                : (item.pa_total || 0);
             let html = '<table class="table gradebook-composite-detail-table"><thead><tr>';
             html += '<th>Студент</th>';
             (item.children || []).forEach((child) => {
                 const filled = (item.section_filled_counts || {})[child.curriculum_item_id] || 0;
-                const total = item.pa_total || 0;
                 html += '<th>' + esc(child.subject_name)
                     + '<span class="gradebook-composite-col-count">'
-                    + esc(filled) + '/' + esc(total)
+                    + esc(filled) + '/' + esc(fillTotal)
                     + '</span></th>';
             });
-            html += '<th>Разделы</th><th>ПА</th><th>Итог</th></tr></thead><tbody>';
+            html += '<th>Разделы</th>';
+            if (hasPa) {
+                html += '<th>ПА</th>';
+            }
+            html += '<th>Итог</th></tr></thead><tbody>';
 
             (item.rows || []).forEach((row) => {
                 html += '<tr><td>' + esc(row.display_name || row.full_name || '—') + '</td>';
@@ -188,7 +196,9 @@ function render_gradebook_composite_modals(array $compositeMap): void
                     html += gradeCell(part.grade);
                 });
                 html += gradeCell(row.base_grade);
-                html += gradeCell(row.pa_grade);
+                if (hasPa) {
+                    html += gradeCell(row.pa_grade);
+                }
                 html += gradeCell(row.final_grade);
                 html += '</tr>';
             });

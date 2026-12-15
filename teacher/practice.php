@@ -135,7 +135,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null) {
 $students = $assignment ? get_students_by_group((int) $assignment['group_id']) : [];
 $lessons = $assignment ? get_journal_lessons($itemId) : [];
 $grades = $assignment ? get_journal_grades($itemId) : [];
-$totals = $assignment ? build_journal_totals($students, $lessons, $grades) : [];
+$journalIsPass = $assignment ? curriculum_item_is_pass_mode($assignment) : false;
+$totals = $assignment ? build_journal_totals($students, $lessons, $grades, null, $journalIsPass) : [];
 $coveredSummary = $assignment ? build_practice_covered_summary($lessons) : null;
 $gradingConfig = get_grading_config();
 $isBrs = $gradingConfig['system'] === 'brs';

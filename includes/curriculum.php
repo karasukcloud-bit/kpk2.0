@@ -254,17 +254,24 @@ function get_groups_with_curriculum_stats(string $academicYear): array
 
 function get_curriculum_items(int $planId, $itemType = 'subject'): array
 {
-    $typeCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'item_type'")->fetch();
+    $typeCol = curriculum_items_has_column('item_type');
     $sql = 'SELECT ci.id, ci.curriculum_plan_id, ci.subject_id, ci.teacher_id, ci.semester, ci.sort_order,
                    sub.name AS subject_name,
                    u.full_name AS teacher_name';
-    $parentCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'parent_item_id'")->fetch();
+    $parentCol = curriculum_items_has_column('parent_item_id');
+    $gradingModeCol = curriculum_items_has_column('grading_mode');
     if ($typeCol) {
         $sql .= ', ci.item_type, ci.module_id, ci.practice_kind, ci.component_index,
                   ci.start_abs_semester, ci.end_abs_semester';
     }
     if ($parentCol) {
         $sql .= ', ci.parent_item_id';
+    }
+    if ($gradingModeCol) {
+        $sql .= ', ci.grading_mode';
+    }
+    if (curriculum_items_has_column('attestation_form')) {
+        $sql .= ', ci.attestation_form';
     }
     $sql .= ' FROM curriculum_items ci
          INNER JOIN subjects sub ON sub.id = ci.subject_id
@@ -336,6 +343,8 @@ function get_curriculum_subjects_with_mdk(int $planId, int $groupId, int $course
             'component_index' => $mdk['component_index'] ?? null,
             'start_abs_semester' => $mdk['start_abs_semester'] ?? null,
             'end_abs_semester' => $mdk['end_abs_semester'] ?? null,
+            'attestation_form' => $mdk['attestation_form'] ?? null,
+            'grading_mode' => $mdk['grading_mode'] ?? null,
         ];
     }
 
@@ -476,8 +485,127 @@ function enrich_curriculum_items(array $items, array $plan): array
     return $items;
 }
 
-function add_curriculum_item(int $planId, string $subjectName, string $semester, ?int $teacherId = null): array
+function curriculum_items_has_column(string $column): bool
 {
+    static $cache = [];
+    if (array_key_exists($column, $cache)) {
+        return $cache[$column];
+    }
+    $stmt = db()->query(
+        'SHOW COLUMNS FROM curriculum_items LIKE ' . db()->quote($column)
+    );
+    $cache[$column] = (bool) $stmt->fetch();
+
+    return $cache[$column];
+}
+
+function normalize_curriculum_grading_mode($value): string
+{
+    return $value === 'pass' || $value === true || $value === 1 || $value === '1'
+        ? 'pass'
+        : 'grade';
+}
+
+/** Формы ПА: null = как раньше (legacy), none = без ПА. */
+function curriculum_attestation_form_values(): array
+{
+    return ['none', 'credit', 'diff_credit', 'exam'];
+}
+
+function curriculum_attestation_form_label(?string $form): string
+{
+    $labels = [
+        'none' => 'Без ПА',
+        'credit' => 'Зачёт',
+        'diff_credit' => 'Дифф. зачёт',
+        'exam' => 'Экзамен',
+    ];
+
+    return $labels[$form ?? ''] ?? 'По умолчанию';
+}
+
+/**
+ * @return ?string null (legacy), none|credit|diff_credit|exam
+ */
+function normalize_curriculum_attestation_form($value): ?string
+{
+    if ($value === null || $value === '' || $value === 'default' || $value === 'legacy') {
+        return null;
+    }
+    $value = (string) $value;
+
+    return in_array($value, curriculum_attestation_form_values(), true) ? $value : null;
+}
+
+/**
+ * Есть ли ПА у позиции УП.
+ * NULL (не задано) — старые правила: у раздела нет, у предмета/родителя есть.
+ */
+function curriculum_item_has_attestation(?array $item): bool
+{
+    if ($item === null) {
+        return false;
+    }
+    $form = $item['attestation_form'] ?? null;
+    if ($form === 'none') {
+        return false;
+    }
+    if (in_array((string) $form, ['credit', 'diff_credit', 'exam'], true)) {
+        return true;
+    }
+
+    return (int) ($item['parent_item_id'] ?? 0) <= 0;
+}
+
+/**
+ * После смены формы ПА: если у родителя ПА выключена, а у раздела включена —
+ * перенести баллы ручного БРС с родителя на раздел(ы).
+ *
+ * @return array{transferred:int,targets:list<int>,deleted_parent:int}|null
+ */
+function curriculum_transfer_manual_brs_pa_if_needed(int $parentItemId): ?array
+{
+    if ($parentItemId <= 0) {
+        return null;
+    }
+    $bootstrap = __DIR__ . '/../modules/manual_brs/bootstrap.php';
+    $dataFile = __DIR__ . '/../modules/manual_brs/includes/data.php';
+    if (!is_file($bootstrap) || !is_file($dataFile)) {
+        return null;
+    }
+    require_once __DIR__ . '/gradebook.php';
+    if (!is_manual_brs_gradebook_active()) {
+        return null;
+    }
+    require_once $bootstrap;
+    require_once $dataFile;
+    manual_brs_ensure_schema();
+
+    return manual_brs_transfer_parent_pa_to_parts($parentItemId);
+}
+
+function render_curriculum_attestation_form_options(?string $selected = null): string
+{
+    $selected = normalize_curriculum_attestation_form($selected);
+    $html = '<option value=""' . ($selected === null ? ' selected' : '') . '>'
+        . 'По умолчанию (как сейчас)</option>';
+    foreach (curriculum_attestation_form_values() as $value) {
+        $html .= '<option value="' . e($value) . '"'
+            . ($selected === $value ? ' selected' : '') . '>'
+            . e(curriculum_attestation_form_label($value)) . '</option>';
+    }
+
+    return $html;
+}
+
+function add_curriculum_item(
+    int $planId,
+    string $subjectName,
+    string $semester,
+    ?int $teacherId = null,
+    string $gradingMode = 'grade',
+    $attestationForm = null
+): array {
     $plan = get_curriculum_plan_by_id($planId);
     if ($plan === null) {
         return ['success' => false, 'error' => 'Учебный план не найден.'];
@@ -497,6 +625,8 @@ function add_curriculum_item(int $planId, string $subjectName, string $semester,
         return $teacherCheck;
     }
     $teacherId = $teacherCheck['teacher_id'];
+    $gradingMode = normalize_curriculum_grading_mode($gradingMode);
+    $attestationForm = normalize_curriculum_attestation_form($attestationForm);
 
     $subjectId = (int) $subjectResult['subject_id'];
 
@@ -511,15 +641,30 @@ function add_curriculum_item(int $planId, string $subjectName, string $semester,
     }
 
     $sortOrder = get_next_curriculum_sort_order($planId);
+    $gradingModeCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'grading_mode'")->fetch();
 
     try {
         $typeCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'item_type'")->fetch();
-        if ($typeCol) {
+        if ($typeCol && $gradingModeCol) {
+            $stmt = db()->prepare(
+                'INSERT INTO curriculum_items
+                    (curriculum_plan_id, subject_id, item_type, teacher_id, semester, grading_mode, sort_order)
+                 VALUES (?, ?, \'subject\', ?, ?, ?, ?)'
+            );
+            $stmt->execute([$planId, $subjectId, $teacherId, $semester, $gradingMode, $sortOrder]);
+        } elseif ($typeCol) {
             $stmt = db()->prepare(
                 'INSERT INTO curriculum_items (curriculum_plan_id, subject_id, item_type, teacher_id, semester, sort_order)
                  VALUES (?, ?, \'subject\', ?, ?, ?)'
             );
             $stmt->execute([$planId, $subjectId, $teacherId, $semester, $sortOrder]);
+        } elseif ($gradingModeCol) {
+            $stmt = db()->prepare(
+                'INSERT INTO curriculum_items
+                    (curriculum_plan_id, subject_id, teacher_id, semester, grading_mode, sort_order)
+                 VALUES (?, ?, ?, ?, ?, ?)'
+            );
+            $stmt->execute([$planId, $subjectId, $teacherId, $semester, $gradingMode, $sortOrder]);
         } else {
             $stmt = db()->prepare(
                 'INSERT INTO curriculum_items (curriculum_plan_id, subject_id, teacher_id, semester, sort_order)
@@ -549,11 +694,23 @@ function add_curriculum_item(int $planId, string $subjectName, string $semester,
         return ['success' => false, 'error' => 'Предмет не сохранился. Попробуйте ещё раз.'];
     }
 
+    $attCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'attestation_form'")->fetch();
+    if ($attCol) {
+        db()->prepare('UPDATE curriculum_items SET attestation_form = ? WHERE id = ?')
+            ->execute([$attestationForm, $newId]);
+    }
+
     return ['success' => true, 'id' => $newId];
 }
 
-function update_curriculum_item(int $itemId, string $subjectName, string $semester, ?int $teacherId = null): array
-{
+function update_curriculum_item(
+    int $itemId,
+    string $subjectName,
+    string $semester,
+    ?int $teacherId = null,
+    string $gradingMode = 'grade',
+    $attestationForm = null
+): array {
     $item = get_curriculum_item_by_id($itemId);
     if ($item === null) {
         return ['success' => false, 'error' => 'Запись не найдена.'];
@@ -573,6 +730,8 @@ function update_curriculum_item(int $itemId, string $subjectName, string $semest
         return $teacherCheck;
     }
     $teacherId = $teacherCheck['teacher_id'];
+    $gradingMode = normalize_curriculum_grading_mode($gradingMode);
+    $attestationForm = normalize_curriculum_attestation_form($attestationForm);
 
     $subjectId = $subjectResult['subject_id'];
     $planId = (int) $item['curriculum_plan_id'];
@@ -587,10 +746,37 @@ function update_curriculum_item(int $itemId, string $subjectName, string $semest
         return ['success' => false, 'error' => 'Этот предмет уже есть в учебном плане группы.'];
     }
 
-    $stmt = db()->prepare(
-        'UPDATE curriculum_items SET subject_id = ?, teacher_id = ?, semester = ? WHERE id = ?'
-    );
-    $stmt->execute([$subjectId, $teacherId, $semester, $itemId]);
+    $gradingModeCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'grading_mode'")->fetch();
+    $attCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'attestation_form'")->fetch();
+    if ($gradingModeCol && $attCol) {
+        $stmt = db()->prepare(
+            'UPDATE curriculum_items
+             SET subject_id = ?, teacher_id = ?, semester = ?, grading_mode = ?, attestation_form = ?
+             WHERE id = ?'
+        );
+        $stmt->execute([$subjectId, $teacherId, $semester, $gradingMode, $attestationForm, $itemId]);
+    } elseif ($gradingModeCol) {
+        $stmt = db()->prepare(
+            'UPDATE curriculum_items
+             SET subject_id = ?, teacher_id = ?, semester = ?, grading_mode = ?
+             WHERE id = ?'
+        );
+        $stmt->execute([$subjectId, $teacherId, $semester, $gradingMode, $itemId]);
+    } elseif ($attCol) {
+        $stmt = db()->prepare(
+            'UPDATE curriculum_items
+             SET subject_id = ?, teacher_id = ?, semester = ?, attestation_form = ?
+             WHERE id = ?'
+        );
+        $stmt->execute([$subjectId, $teacherId, $semester, $attestationForm, $itemId]);
+    } else {
+        $stmt = db()->prepare(
+            'UPDATE curriculum_items SET subject_id = ?, teacher_id = ?, semester = ? WHERE id = ?'
+        );
+        $stmt->execute([$subjectId, $teacherId, $semester, $itemId]);
+    }
+
+    curriculum_transfer_manual_brs_pa_if_needed($itemId);
 
     return ['success' => true];
 }
@@ -788,6 +974,10 @@ function render_curriculum_semester_table(
         if ($item['semester'] === 'both' && !$isMdk) {
             $titleHtml .= ' ' . render_semester_badge('both');
         }
+        $isPassMode = (($item['grading_mode'] ?? 'grade') === 'pass');
+        if ($isPassMode) {
+            $titleHtml .= ' <span class="badge badge--role">зачёт</span>';
+        }
 
         $actions = render_curriculum_order_buttons($id, $listSemester, $index, $total);
         if ($isMdk) {
@@ -828,6 +1018,8 @@ function render_curriculum_semester_table(
                 . ' data-semester="' . e((string) $item['semester']) . '"'
                 . ' data-teacher-id="' . (int) ($item['teacher_id'] ?? 0) . '"'
                 . ' data-has-parts="' . ($children !== [] || $isComposite ? '1' : '0') . '"'
+                . ' data-grading-mode="' . ($isPassMode ? 'pass' : 'grade') . '"'
+                . ' data-attestation-form="' . e((string) ($item['attestation_form'] ?? '')) . '"'
                 . '>Изменить</button>'
                 . '<a href="curriculum_ktp.php?item_id=' . $id . '&group_id=' . $groupId . '&year=' . $year
                 . '" class="btn btn--ghost btn--sm">КТП</a>'
@@ -855,8 +1047,13 @@ function render_curriculum_semester_table(
                 . '<div class="curriculum-item__title">'
                 . '↳ ' . e((string) $part['subject_name'])
                 . ' <span class="badge badge--role">раздел</span>'
-                . ' ' . render_semester_badge($partSemester)
-                . '</div>'
+                . ' ' . render_semester_badge($partSemester);
+            $partAttForm = normalize_curriculum_attestation_form($part['attestation_form'] ?? null);
+            if ($partAttForm !== null && $partAttForm !== 'none') {
+                $html .= ' <span class="badge badge--role">'
+                    . e(curriculum_attestation_form_label($partAttForm)) . '</span>';
+            }
+            $html .= '</div>'
                 . '<div class="curriculum-item__teacher">' . e($partTeacher) . '</div>'
                 . '<div class="curriculum-item__actions">'
                 . '<button type="button" class="btn btn--ghost btn--sm"'
@@ -866,6 +1063,7 @@ function render_curriculum_semester_table(
                 . ' data-subject-name="' . e((string) $part['subject_name']) . '"'
                 . ' data-teacher-id="' . (int) ($part['teacher_id'] ?? 0) . '"'
                 . ' data-semester="' . e($partSemester) . '"'
+                . ' data-attestation-form="' . e((string) ($part['attestation_form'] ?? '')) . '"'
                 . '>Изменить</button>'
                 . '<a href="curriculum_ktp.php?item_id=' . $partId . '&group_id=' . $groupId . '&year=' . $year
                 . '" class="btn btn--ghost btn--sm">КТП</a>'
@@ -917,6 +1115,12 @@ function render_curriculum_semester_table(
                 . '<div class="form__group">'
                 . '<label for="part_teacher_' . $id . '">Преподаватель</label>'
                 . '<select id="part_teacher_' . $id . '" name="teacher_id">' . $teacherOptions . '</select>'
+                . '</div>'
+                . '<div class="form__group">'
+                . '<label for="part_attestation_' . $id . '">ПА</label>'
+                . '<select id="part_attestation_' . $id . '" name="attestation_form">'
+                . render_curriculum_attestation_form_options(null)
+                . '</select>'
                 . '</div>'
                 . '<div class="form__group form__group--align-end">'
                 . '<button type="submit" class="btn btn--primary btn--sm">Добавить</button>'
