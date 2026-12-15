@@ -623,11 +623,9 @@ function manual_brs_save_stage1_quick_grade(
     return [
         'success' => true,
         'grade' => $grade,
-        'calc' => [
-            'points' => $calc['points'],
-            'grade' => $calc['grade'],
-            'display' => (string) ($calc['display'] ?? ''),
-        ],
+        'calc' => $calc,
+        'entry' => $saved,
+        'stages' => manual_brs_entry_stages($saved),
     ];
 }
 
@@ -1070,6 +1068,11 @@ function manual_brs_build_student_rows(
                 'pa_points' => $paPoints,
                 'pa_grade' => $sem['pa_grade'] ?? null,
                 'stage1_quick_grade' => null,
+                'stage1_filled' => false,
+                'stage1_display' => '',
+                'stage1_from_quick' => false,
+                'stage2_filled' => false,
+                'stage2_display' => '',
                 'semester_display' => $sem['display'],
                 'semester_grade' => $sem['grade'],
                 'semester_points' => null,
@@ -1127,6 +1130,9 @@ function manual_brs_build_student_rows(
             }
         }
 
+        $stages = manual_brs_entry_stages($entry);
+        $stageStatus = manual_brs_stages_status_from_calc($calc, $stages, $quickGrade, $brs);
+
         $rows[] = [
             'student' => $student,
             'entry' => $entry,
@@ -1136,6 +1142,11 @@ function manual_brs_build_student_rows(
             'pa_points' => $paPoints,
             'pa_grade' => $sem['pa_grade'] ?? null,
             'stage1_quick_grade' => $quickGrade,
+            'stage1_filled' => $stageStatus['stage1_filled'],
+            'stage1_display' => $stageStatus['stage1_display'],
+            'stage1_from_quick' => $stageStatus['stage1_from_quick'],
+            'stage2_filled' => $stageStatus['stage2_filled'],
+            'stage2_display' => $stageStatus['stage2_display'],
             'semester_display' => $sem['display'],
             'semester_grade' => $sem['grade'],
             'semester_points' => $sem['points'],
@@ -1149,7 +1160,7 @@ function manual_brs_build_student_rows(
             'absent_count' => $entry ? (int) $entry['absent_count'] : 0,
             'late_count' => $entry ? (int) $entry['late_count'] : 0,
             'activity_count' => $entry ? (int) $entry['activity_count'] : 0,
-            'stages' => manual_brs_entry_stages($entry),
+            'stages' => $stages,
             'attestation_only' => false,
             'hide_pa' => $isPart,
         ];

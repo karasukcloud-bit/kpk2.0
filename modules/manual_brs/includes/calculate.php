@@ -578,6 +578,81 @@ function manual_brs_period_display(?float $points, ?int $grade): string
     return manual_brs_format_number($points, 1) . ' → ' . $grade;
 }
 
+/**
+ * Статус ячеек 1/2 периода для таблицы преподавателя.
+ *
+ * @param array{1: array, 2: array}|null $stages
+ * @return array{
+ *   stage1_filled: bool,
+ *   stage1_display: string,
+ *   stage1_from_quick: bool,
+ *   stage2_filled: bool,
+ *   stage2_display: string
+ * }
+ */
+function manual_brs_stages_status_from_calc(
+    ?array $calc,
+    ?array $stages = null,
+    ?int $quickGrade = null,
+    ?array $brs = null
+): array {
+    $empty = [
+        'stage1_filled' => false,
+        'stage1_display' => '',
+        'stage1_from_quick' => false,
+        'stage2_filled' => false,
+        'stage2_display' => '',
+    ];
+    if ($calc === null) {
+        return $empty;
+    }
+
+    $brs = $brs ?? manual_brs_weights();
+    $stages = $stages ?? [1 => [], 2 => []];
+    $stage1Has = manual_brs_stage_has_data($stages[1] ?? []);
+    $stage2Has = manual_brs_stage_has_data($stages[2] ?? []);
+    $usedQuick = !empty($calc['used_quick']);
+    $quick = ($quickGrade !== null && $quickGrade >= 2 && $quickGrade <= 5)
+        ? $quickGrade
+        : null;
+
+    $s1Points = isset($calc['stage1_points']) && $calc['stage1_points'] !== null
+        ? (float) $calc['stage1_points']
+        : null;
+    $s2Points = isset($calc['stage2_points']) && $calc['stage2_points'] !== null
+        ? (float) $calc['stage2_points']
+        : null;
+
+    $stage1Filled = $stage1Has || ($usedQuick && $s1Points !== null);
+    $stage1FromQuick = !$stage1Has && $usedQuick && $s1Points !== null;
+    $stage1Display = '';
+    if ($stage1Filled && $s1Points !== null) {
+        $grade = $stage1FromQuick && $quick !== null
+            ? $quick
+            : manual_brs_points_to_grade($s1Points, $brs);
+        $stage1Display = manual_brs_period_display($s1Points, $grade);
+        if ($stage1FromQuick && $stage1Display !== '') {
+            $stage1Display .= ' (КН)';
+        }
+    }
+
+    $stage2Display = '';
+    if ($stage2Has && $s2Points !== null) {
+        $stage2Display = manual_brs_period_display(
+            $s2Points,
+            manual_brs_points_to_grade($s2Points, $brs)
+        );
+    }
+
+    return [
+        'stage1_filled' => $stage1Filled,
+        'stage1_display' => $stage1Display,
+        'stage1_from_quick' => $stage1FromQuick,
+        'stage2_filled' => $stage2Has && $s2Points !== null,
+        'stage2_display' => $stage2Display,
+    ];
+}
+
 /** HTML итога семестра в стиле электронного журнала. */
 function manual_brs_render_semester_html(?int $grade, ?float $points): string
 {

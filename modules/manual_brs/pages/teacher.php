@@ -158,6 +158,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                                 'points' => $row['points'],
                                 'grade' => $row['grade'],
                                 'stage1_quick_grade' => $row['stage1_quick_grade'] ?? null,
+                                'stage1_filled' => !empty($row['stage1_filled']),
+                                'stage1_display' => (string) ($row['stage1_display'] ?? ''),
+                                'stage1_from_quick' => !empty($row['stage1_from_quick']),
+                                'stage2_filled' => !empty($row['stage2_filled']),
+                                'stage2_display' => (string) ($row['stage2_display'] ?? ''),
                                 'pa_points' => $row['pa_points'] ?? null,
                                 'pa_grade' => $row['pa_grade'] ?? null,
                                 'semester_html' => $row['semester_html'],
@@ -232,6 +237,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                             $sem = manual_brs_semester_total($periodPoints, null, $paPoints);
                         }
                         if ($isAjaxPost) {
+                            $quickForStatus = $result['stage1_quick_grade'] ?? null;
+                            $stageStatus = manual_brs_stages_status_from_calc(
+                                $result['calc'] ?? null,
+                                $result['stages'] ?? null,
+                                $quickForStatus !== null ? (int) $quickForStatus : null
+                            );
                             $manualBrsJsonExit([
                                 'success' => true,
                                 'calc' => $result['calc'],
@@ -242,6 +253,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                                 'pa_points' => $paPoints,
                                 'pa_grade' => $sem['pa_grade'] ?? null,
                                 'stage1_quick_grade' => $result['stage1_quick_grade'] ?? null,
+                                'stage1_filled' => $stageStatus['stage1_filled'],
+                                'stage1_display' => $stageStatus['stage1_display'],
+                                'stage1_from_quick' => $stageStatus['stage1_from_quick'],
+                                'stage2_filled' => $stageStatus['stage2_filled'],
+                                'stage2_display' => $stageStatus['stage2_display'],
                                 'semester_display' => $sem['display'] ?? '',
                                 'semester_grade' => $sem['grade'] ?? null,
                                 'semester_points' => $sem['points'] ?? null,
@@ -279,6 +295,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                         : null;
                     $sem = manual_brs_semester_total($periodPoints, null, $paPoints);
                     if ($isAjaxPost) {
+                        $quickGrade = $result['grade'] ?? null;
+                        $stageStatus = manual_brs_stages_status_from_calc(
+                            $result['calc'] ?? null,
+                            $result['stages'] ?? ($result['entry'] ? manual_brs_entry_stages($result['entry']) : null),
+                            $quickGrade !== null ? (int) $quickGrade : null
+                        );
                         $manualBrsJsonExit([
                             'success' => true,
                             'stage1_quick_grade' => $result['grade'],
@@ -288,6 +310,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                             'grade' => $result['calc']['grade'] ?? null,
                             'pa_points' => $paPoints,
                             'pa_grade' => $sem['pa_grade'] ?? null,
+                            'stage1_filled' => $stageStatus['stage1_filled'],
+                            'stage1_display' => $stageStatus['stage1_display'],
+                            'stage1_from_quick' => $stageStatus['stage1_from_quick'],
+                            'stage2_filled' => $stageStatus['stage2_filled'],
+                            'stage2_display' => $stageStatus['stage2_display'],
                             'semester_display' => $sem['display'],
                             'semester_grade' => $sem['grade'],
                             'semester_points' => $sem['points'],
@@ -394,7 +421,7 @@ $currentTeacherTab = 'manual_brs';
 require __DIR__ . '/../../../includes/header.php';
 ?>
 
-<link rel="stylesheet" href="<?= e(manual_brs_asset_url('manual_brs.css', $basePath)) ?>?v=20260307halves">
+<link rel="stylesheet" href="<?= e(manual_brs_asset_url('manual_brs.css', $basePath)) ?>?v=20260315stages">
 
 <div class="dashboard dashboard--wide">
     <section class="panel">
@@ -515,7 +542,12 @@ require __DIR__ . '/../../../includes/header.php';
                                 <?php if (!$isAttestationOnly): ?>
                                 <th title="Временно: оценка за контрольную неделю без формы">КН</th>
                                 <?php endif; ?>
-                                <th><?= $isAttestationOnly ? 'Разделы' : ('Баллы (' . e($periodMeta['label']) . ')') ?></th>
+                                <?php if ($isAttestationOnly): ?>
+                                <th>Разделы</th>
+                                <?php else: ?>
+                                <th title="1 период: контрольная неделя">1 период</th>
+                                <th title="2 период: вторая половина семестра">2 период</th>
+                                <?php endif; ?>
                                 <?php if (!$isJournalPart): ?>
                                 <th title="Баллы промежуточной аттестации 0–100. При &lt; 60 итог семестра — 2">ПА</th>
                                 <?php endif; ?>
@@ -548,6 +580,8 @@ require __DIR__ . '/../../../includes/header.php';
                                     data-points="<?= $row['points'] !== null ? e(manual_brs_format_number($row['points'], 1)) : '' ?>"
                                     data-grade="<?= $row['grade'] !== null ? (int) $row['grade'] : '' ?>"
                                     data-stage1-quick-grade="<?= $row['stage1_quick_grade'] !== null ? (int) $row['stage1_quick_grade'] : '' ?>"
+                                    data-stage1-filled="<?= !empty($row['stage1_filled']) ? '1' : '0' ?>"
+                                    data-stage2-filled="<?= !empty($row['stage2_filled']) ? '1' : '0' ?>"
                                     data-semester-display="<?= e($row['semester_display']) ?>"
                                 >
                                     <td><?= $index + 1 ?></td>
@@ -569,7 +603,28 @@ require __DIR__ . '/../../../includes/header.php';
                                         </select>
                                     </td>
                                     <?php endif; ?>
+                                    <?php if ($isAttestationOnly): ?>
                                     <td data-manual-brs-period-cell><?= $row['display'] !== '' ? e($row['display']) : '—' ?></td>
+                                    <?php else: ?>
+                                    <?php
+                                    $s1Filled = !empty($row['stage1_filled']);
+                                    $s2Filled = !empty($row['stage2_filled']);
+                                    $s1Text = $s1Filled && ($row['stage1_display'] ?? '') !== ''
+                                        ? (string) $row['stage1_display']
+                                        : '—';
+                                    $s2Text = $s2Filled && ($row['stage2_display'] ?? '') !== ''
+                                        ? (string) $row['stage2_display']
+                                        : '—';
+                                    ?>
+                                    <td
+                                        class="manual-brs-stage-cell<?= $s1Filled ? ' manual-brs-stage-cell--filled' : ' manual-brs-stage-cell--empty' ?>"
+                                        data-manual-brs-stage1-cell
+                                    ><?= e($s1Text) ?></td>
+                                    <td
+                                        class="manual-brs-stage-cell<?= $s2Filled ? ' manual-brs-stage-cell--filled' : ' manual-brs-stage-cell--empty' ?>"
+                                        data-manual-brs-stage2-cell
+                                    ><?= e($s2Text) ?></td>
+                                    <?php endif; ?>
                                     <?php if (!$isJournalPart): ?>
                                     <td class="manual-brs-pa-cell" onclick="event.stopPropagation();">
                                         <input
@@ -617,8 +672,11 @@ require __DIR__ . '/../../../includes/header.php';
                     <input type="hidden" name="student_id" value="" data-manual-brs-student-id>
 
                     <div class="manual-brs-stages">
-                        <section class="manual-brs-stage">
-                            <h3 class="manual-brs-stage__title">1 период (Контрольная неделя)</h3>
+                        <section class="manual-brs-stage" data-manual-brs-stage-block="1">
+                            <h3 class="manual-brs-stage__title">
+                                1 период (Контрольная неделя)
+                                <span class="manual-brs-stage__badge" data-manual-brs-stage-badge="1">не заполнено</span>
+                            </h3>
                             <div class="form__group">
                                 <label for="mbrs_s1_current">Текущие отметки (2–5)</label>
                                 <input type="text" id="mbrs_s1_current" name="stage1_current_marks"
@@ -655,8 +713,11 @@ require __DIR__ . '/../../../includes/header.php';
                             </div>
                         </section>
 
-                        <section class="manual-brs-stage">
-                            <h3 class="manual-brs-stage__title">2 период (Семестр)</h3>
+                        <section class="manual-brs-stage" data-manual-brs-stage-block="2">
+                            <h3 class="manual-brs-stage__title">
+                                2 период (Семестр)
+                                <span class="manual-brs-stage__badge" data-manual-brs-stage-badge="2">не заполнено</span>
+                            </h3>
                             <div class="form__group">
                                 <label for="mbrs_s2_current">Текущие отметки (2–5)</label>
                                 <input type="text" id="mbrs_s2_current" name="stage2_current_marks"
@@ -753,7 +814,7 @@ require __DIR__ . '/../../../includes/header.php';
             'currentPeriod' => $period,
         ], JSON_UNESCAPED_UNICODE) ?>;
         </script>
-        <script src="<?= e(manual_brs_asset_url('manual_brs.js', $basePath)) ?>?v=20260307halves"></script>
+        <script src="<?= e(manual_brs_asset_url('manual_brs.js', $basePath)) ?>?v=20260315stages"></script>
 
     <?php elseif ($selectedGroup !== null && $selectedParent !== null): ?>
         <section class="panel">

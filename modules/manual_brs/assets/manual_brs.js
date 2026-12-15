@@ -52,8 +52,39 @@
         row.setAttribute('data-stage1-quick-grade', value);
     }
 
+    function setStageCell(cell, filled, display) {
+        if (!cell) {
+            return;
+        }
+        const isFilled = !!filled && display;
+        cell.textContent = isFilled ? display : '—';
+        cell.classList.toggle('manual-brs-stage-cell--filled', isFilled);
+        cell.classList.toggle('manual-brs-stage-cell--empty', !isFilled);
+    }
+
+    function syncStageBadges(row) {
+        const s1Filled = row && row.getAttribute('data-stage1-filled') === '1';
+        const s2Filled = row && row.getAttribute('data-stage2-filled') === '1';
+        [1, 2].forEach((stage) => {
+            const filled = stage === 1 ? s1Filled : s2Filled;
+            const badge = document.querySelector('[data-manual-brs-stage-badge="' + stage + '"]');
+            const block = document.querySelector('[data-manual-brs-stage-block="' + stage + '"]');
+            if (badge) {
+                badge.textContent = filled ? 'заполнено' : 'не заполнено';
+                badge.classList.toggle('manual-brs-stage__badge--filled', filled);
+                badge.classList.toggle('manual-brs-stage__badge--empty', !filled);
+            }
+            if (block) {
+                block.classList.toggle('is-filled', filled);
+                block.classList.toggle('is-empty', !filled);
+            }
+        });
+    }
+
     function updateRowSemester(row, data) {
         const periodCell = row.querySelector('[data-manual-brs-period-cell]');
+        const stage1Cell = row.querySelector('[data-manual-brs-stage1-cell]');
+        const stage2Cell = row.querySelector('[data-manual-brs-stage2-cell]');
         const semesterCell = row.querySelector('[data-manual-brs-semester-cell]');
         if (periodCell) {
             const display = data.period_display
@@ -62,6 +93,22 @@
             if (display !== undefined) {
                 periodCell.textContent = display || '—';
             }
+        }
+        if (data.stage1_filled !== undefined || data.stage1_display !== undefined) {
+            const filled = data.stage1_filled !== undefined
+                ? !!data.stage1_filled
+                : !!data.stage1_display;
+            const display = data.stage1_display || '';
+            setStageCell(stage1Cell, filled, display);
+            row.setAttribute('data-stage1-filled', filled && display ? '1' : '0');
+        }
+        if (data.stage2_filled !== undefined || data.stage2_display !== undefined) {
+            const filled = data.stage2_filled !== undefined
+                ? !!data.stage2_filled
+                : !!data.stage2_display;
+            const display = data.stage2_display || '';
+            setStageCell(stage2Cell, filled, display);
+            row.setAttribute('data-stage2-filled', filled && display ? '1' : '0');
         }
         if (data.points !== undefined) {
             row.setAttribute('data-points', data.points != null ? String(data.points) : '');
@@ -81,6 +128,9 @@
         }
         if (data.stage1_quick_grade !== undefined) {
             syncStage1QuickSelectInRow(row, data.stage1_quick_grade);
+        }
+        if (activeRow === row) {
+            syncStageBadges(row);
         }
     }
 
@@ -511,6 +561,7 @@
             statusNode.textContent = '';
         }
         syncAttendanceFieldLimits();
+        syncStageBadges(row);
         calculate();
         modal.removeAttribute('hidden');
         document.body.classList.add('modal-open');
