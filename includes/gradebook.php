@@ -261,7 +261,7 @@ function get_gradebook_grades_from_journal(int $groupId, string $academicYear, s
         $hasChildren = curriculum_item_has_children($itemId, $semester);
 
         if ($hasChildren) {
-            $isPassParent = curriculum_item_is_pass_mode($subject);
+            $isPassParent = curriculum_item_is_pass_mode($subject, $semester);
             foreach ($students as $student) {
                 $studentId = (int) $student['id'];
                 $grade = resolve_composite_parent_grade_from_journal($itemId, $studentId, $semester);
@@ -277,7 +277,7 @@ function get_gradebook_grades_from_journal(int $groupId, string $academicYear, s
 
         $lessons = get_journal_lessons($itemId);
         $journalGrades = get_journal_grades($itemId);
-        $isPass = curriculum_item_is_pass_mode($subject);
+        $isPass = curriculum_item_is_pass_mode($subject, $semester);
         $totals = build_journal_totals($students, $lessons, $journalGrades, $config, $isPass);
 
         foreach ($totals as $studentId => $total) {

@@ -139,9 +139,13 @@ function brs_pass_threshold(?array $brs = null): float
     return (float) ($brs['scale_3'] ?? 50.0);
 }
 
-function curriculum_item_is_pass_mode($itemOrMode): bool
+function curriculum_item_is_pass_mode($itemOrMode, ?string $semester = null): bool
 {
     if (is_array($itemOrMode)) {
+        if (function_exists('curriculum_item_grading_mode_for_semester')) {
+            return curriculum_item_grading_mode_for_semester($itemOrMode, $semester) === 'pass';
+        }
+
         return (($itemOrMode['grading_mode'] ?? 'grade') === 'pass');
     }
 

@@ -875,12 +875,15 @@ function get_group_mdk_for_period(int $groupId, int $course, ?string $semester =
     $parentSelect = $parentCol ? ', ci.parent_item_id' : '';
     $attCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'attestation_form'")->fetch();
     $attSelect = $attCol ? ', ci.attestation_form' : '';
+    $teacher2Col = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'teacher2_id'")->fetch();
+    $teacher2Select = $teacher2Col ? ', ci.teacher2_id, u2.full_name AS teacher2_name' : '';
+    $teacher2Join = $teacher2Col ? ' LEFT JOIN users u2 ON u2.id = ci.teacher2_id' : '';
 
     $stmt = db()->prepare(
         'SELECT ci.id AS curriculum_item_id, ci.id, ci.curriculum_plan_id, ci.subject_id,
                 ci.semester, ci.teacher_id, ci.sort_order,
                 ci.item_type, ci.module_id, ci.start_abs_semester, ci.end_abs_semester,
-                ci.component_index' . $gradingSelect . $parentSelect . $attSelect . ',
+                ci.component_index' . $gradingSelect . $parentSelect . $attSelect . $teacher2Select . ',
                 sub.name AS subject_name,
                 g.id AS group_id, g.number AS group_number,
                 cp.academic_year, u.full_name AS teacher_name
@@ -888,7 +891,7 @@ function get_group_mdk_for_period(int $groupId, int $course, ?string $semester =
          INNER JOIN subjects sub ON sub.id = ci.subject_id
          INNER JOIN curriculum_plans cp ON cp.id = ci.curriculum_plan_id
          INNER JOIN study_groups g ON g.id = cp.group_id
-         LEFT JOIN users u ON u.id = ci.teacher_id
+         LEFT JOIN users u ON u.id = ci.teacher_id' . $teacher2Join . '
          WHERE g.id = ? AND ci.item_type = \'mdk\''
     );
     $stmt->execute([$groupId]);

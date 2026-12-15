@@ -273,10 +273,23 @@ function get_curriculum_items(int $planId, $itemType = 'subject'): array
     if (curriculum_items_has_column('attestation_form')) {
         $sql .= ', ci.attestation_form';
     }
+    if (curriculum_items_has_column('grading_mode_2')) {
+        $sql .= ', ci.grading_mode_2';
+    }
+    if (curriculum_items_has_column('attestation_form_2')) {
+        $sql .= ', ci.attestation_form_2';
+    }
+    $hasTeacher2 = curriculum_items_has_column('teacher2_id');
+    if ($hasTeacher2) {
+        $sql .= ', ci.teacher2_id, u2.full_name AS teacher2_name';
+    }
     $sql .= ' FROM curriculum_items ci
          INNER JOIN subjects sub ON sub.id = ci.subject_id
-         LEFT JOIN users u ON u.id = ci.teacher_id
-         WHERE ci.curriculum_plan_id = ?';
+         LEFT JOIN users u ON u.id = ci.teacher_id';
+    if ($hasTeacher2) {
+        $sql .= ' LEFT JOIN users u2 ON u2.id = ci.teacher2_id';
+    }
+    $sql .= ' WHERE ci.curriculum_plan_id = ?';
     $params = [$planId];
     if ($typeCol && $itemType !== null) {
         if (is_array($itemType)) {
@@ -345,6 +358,8 @@ function get_curriculum_subjects_with_mdk(int $planId, int $groupId, int $course
             'end_abs_semester' => $mdk['end_abs_semester'] ?? null,
             'attestation_form' => $mdk['attestation_form'] ?? null,
             'grading_mode' => $mdk['grading_mode'] ?? null,
+            'teacher2_id' => $mdk['teacher2_id'] ?? null,
+            'teacher2_name' => $mdk['teacher2_name'] ?? null,
         ];
     }
 
@@ -537,16 +552,130 @@ function normalize_curriculum_attestation_form($value): ?string
     return in_array($value, curriculum_attestation_form_values(), true) ? $value : null;
 }
 
+/** Нормализация семестра для выбора режима (1|2). */
+function curriculum_resolve_mode_semester(?string $semester, ?array $item = null): string
+{
+    $itemSem = (string) ($item['semester'] ?? 'both');
+    if ($itemSem === '1' || $itemSem === '2') {
+        return $itemSem;
+    }
+
+    $sem = (string) ($semester ?? '');
+    if ($sem === '2') {
+        return '2';
+    }
+    if ($sem === '1') {
+        return '1';
+    }
+    if (function_exists('get_active_gradebook_period')) {
+        $active = get_active_gradebook_period();
+        return ((string) ($active['semester'] ?? '1')) === '2' ? '2' : '1';
+    }
+
+    return '1';
+}
+
+/** Режим итога (grade|pass) с учётом семестра для предметов «1 и 2». */
+function curriculum_item_grading_mode_for_semester(array $item, ?string $semester = null): string
+{
+    $base = normalize_curriculum_grading_mode($item['grading_mode'] ?? 'grade');
+    if ((string) ($item['semester'] ?? 'both') !== 'both') {
+        return $base;
+    }
+    if (curriculum_resolve_mode_semester($semester, $item) !== '2') {
+        return $base;
+    }
+    if (!curriculum_items_has_column('grading_mode_2')) {
+        return $base;
+    }
+    $mode2 = $item['grading_mode_2'] ?? null;
+    if ($mode2 === null || $mode2 === '') {
+        return $base;
+    }
+
+    return normalize_curriculum_grading_mode($mode2);
+}
+
+/** Форма ПА с учётом семестра для предметов «1 и 2». */
+function curriculum_item_attestation_form_for_semester(array $item, ?string $semester = null): ?string
+{
+    $base = normalize_curriculum_attestation_form($item['attestation_form'] ?? null);
+    if ((string) ($item['semester'] ?? 'both') !== 'both') {
+        return $base;
+    }
+    if (curriculum_resolve_mode_semester($semester, $item) !== '2') {
+        return $base;
+    }
+    if (!curriculum_items_has_column('attestation_form_2')) {
+        return $base;
+    }
+    if (!array_key_exists('attestation_form_2', $item)) {
+        return $base;
+    }
+    $form2 = $item['attestation_form_2'];
+    if ($form2 === null || $form2 === '') {
+        return $base;
+    }
+
+    return normalize_curriculum_attestation_form($form2);
+}
+
+/**
+ * Сохранить настройки 2 семестра (только для semester=both; иначе сброс).
+ */
+function curriculum_set_semester2_modes(
+    int $itemId,
+    string $semester,
+    ?string $gradingMode2 = null,
+    $attestationForm2 = null
+): void {
+    if ($itemId <= 0) {
+        return;
+    }
+    require_once __DIR__ . '/curriculum_composites.php';
+    ensure_curriculum_composites_schema();
+    $hasMode2 = curriculum_items_has_column('grading_mode_2');
+    $hasForm2 = curriculum_items_has_column('attestation_form_2');
+    if (!$hasMode2 && !$hasForm2) {
+        return;
+    }
+
+    if ($semester !== 'both') {
+        $gradingMode2 = null;
+        $attestationForm2 = null;
+    } else {
+        $gradingMode2 = $gradingMode2 !== null && $gradingMode2 !== ''
+            ? normalize_curriculum_grading_mode($gradingMode2)
+            : null;
+        $attestationForm2 = normalize_curriculum_attestation_form($attestationForm2);
+    }
+
+    if ($hasMode2 && $hasForm2) {
+        db()->prepare('UPDATE curriculum_items SET grading_mode_2 = ?, attestation_form_2 = ? WHERE id = ?')
+            ->execute([$gradingMode2, $attestationForm2, $itemId]);
+        return;
+    }
+    if ($hasMode2) {
+        db()->prepare('UPDATE curriculum_items SET grading_mode_2 = ? WHERE id = ?')
+            ->execute([$gradingMode2, $itemId]);
+    }
+    if ($hasForm2) {
+        db()->prepare('UPDATE curriculum_items SET attestation_form_2 = ? WHERE id = ?')
+            ->execute([$attestationForm2, $itemId]);
+    }
+}
+
 /**
  * Есть ли ПА у позиции УП.
  * NULL (не задано) — старые правила: у раздела нет, у предмета/родителя есть.
+ * $semester — для предметов «1 и 2» (иначе берётся активный период).
  */
-function curriculum_item_has_attestation(?array $item): bool
+function curriculum_item_has_attestation(?array $item, ?string $semester = null): bool
 {
     if ($item === null) {
         return false;
     }
-    $form = $item['attestation_form'] ?? null;
+    $form = curriculum_item_attestation_form_for_semester($item, $semester);
     if ($form === 'none') {
         return false;
     }
@@ -604,7 +733,9 @@ function add_curriculum_item(
     string $semester,
     ?int $teacherId = null,
     string $gradingMode = 'grade',
-    $attestationForm = null
+    $attestationForm = null,
+    ?string $gradingMode2 = null,
+    $attestationForm2 = null
 ): array {
     $plan = get_curriculum_plan_by_id($planId);
     if ($plan === null) {
@@ -699,6 +830,7 @@ function add_curriculum_item(
         db()->prepare('UPDATE curriculum_items SET attestation_form = ? WHERE id = ?')
             ->execute([$attestationForm, $newId]);
     }
+    curriculum_set_semester2_modes($newId, $semester, $gradingMode2, $attestationForm2);
 
     return ['success' => true, 'id' => $newId];
 }
@@ -709,7 +841,10 @@ function update_curriculum_item(
     string $semester,
     ?int $teacherId = null,
     string $gradingMode = 'grade',
-    $attestationForm = null
+    $attestationForm = null,
+    ?int $teacher2Id = null,
+    ?string $gradingMode2 = null,
+    $attestationForm2 = null
 ): array {
     $item = get_curriculum_item_by_id($itemId);
     if ($item === null) {
@@ -776,6 +911,12 @@ function update_curriculum_item(
         $stmt->execute([$subjectId, $teacherId, $semester, $itemId]);
     }
 
+    $t2 = curriculum_set_teacher2($itemId, $teacher2Id);
+    if (!$t2['success']) {
+        return $t2;
+    }
+
+    curriculum_set_semester2_modes($itemId, $semester, $gradingMode2, $attestationForm2);
     curriculum_transfer_manual_brs_pa_if_needed($itemId);
 
     return ['success' => true];
@@ -796,6 +937,63 @@ function normalize_curriculum_teacher_id(?int $teacherId): array
     }
 
     return ['success' => true, 'teacher_id' => $teacherId];
+}
+
+/** Сохранить второго преподавателя (тот же, что первый — сбрасывается). */
+function curriculum_set_teacher2(int $itemId, ?int $teacher2Id): array
+{
+    if ($itemId <= 0) {
+        return ['success' => true];
+    }
+    require_once __DIR__ . '/curriculum_composites.php';
+    ensure_curriculum_composites_schema();
+    if (!curriculum_items_has_column('teacher2_id')) {
+        return ['success' => true];
+    }
+
+    $check = normalize_curriculum_teacher_id($teacher2Id);
+    if (!$check['success']) {
+        return $check;
+    }
+    $teacher2Id = $check['teacher_id'];
+    $item = get_curriculum_item_by_id($itemId);
+    if ($item === null) {
+        return ['success' => false, 'error' => 'Запись не найдена.'];
+    }
+    if ($teacher2Id !== null && (int) ($item['teacher_id'] ?? 0) === $teacher2Id) {
+        $teacher2Id = null;
+    }
+
+    db()->prepare('UPDATE curriculum_items SET teacher2_id = ? WHERE id = ?')
+        ->execute([$teacher2Id, $itemId]);
+
+    return ['success' => true];
+}
+
+function curriculum_item_is_assigned_teacher(?array $item, int $userId): bool
+{
+    if ($item === null || $userId <= 0) {
+        return false;
+    }
+
+    return (int) ($item['teacher_id'] ?? 0) === $userId
+        || (int) ($item['teacher2_id'] ?? 0) === $userId;
+}
+
+/** Подпись преподавателей для карточек журнала / УП. */
+function curriculum_format_teachers_label(array $item): string
+{
+    $names = [];
+    $t1 = trim((string) ($item['teacher_name'] ?? ''));
+    $t2 = trim((string) ($item['teacher2_name'] ?? ''));
+    if ($t1 !== '') {
+        $names[] = $t1;
+    }
+    if ($t2 !== '' && $t2 !== $t1) {
+        $names[] = $t2;
+    }
+
+    return implode(', ', $names);
 }
 
 function delete_curriculum_item(int $itemId): array
@@ -955,7 +1153,7 @@ function render_curriculum_semester_table(
         $showPartsUi = $children !== []
             || $managePartsItemId === $id
             || curriculum_item_has_children($id);
-        $teacherName = trim((string) ($item['teacher_name'] ?? ''));
+        $teacherName = curriculum_format_teachers_label($item);
         if ($teacherName === '') {
             $teacherName = '—';
         }
@@ -975,7 +1173,27 @@ function render_curriculum_semester_table(
             $titleHtml .= ' ' . render_semester_badge('both');
         }
         $isPassMode = (($item['grading_mode'] ?? 'grade') === 'pass');
-        if ($isPassMode) {
+        $isPassMode2 = (($item['grading_mode_2'] ?? null) === 'pass');
+        if ((string) ($item['semester'] ?? '') === 'both'
+            && ($isPassMode || $isPassMode2 || ($item['attestation_form'] ?? null) !== ($item['attestation_form_2'] ?? null))
+        ) {
+            if ($isPassMode) {
+                $titleHtml .= ' <span class="badge badge--role">1 сем.: зачёт</span>';
+            }
+            if ($isPassMode2) {
+                $titleHtml .= ' <span class="badge badge--role">2 сем.: зачёт</span>';
+            }
+            $form1 = normalize_curriculum_attestation_form($item['attestation_form'] ?? null);
+            $form2 = normalize_curriculum_attestation_form($item['attestation_form_2'] ?? null);
+            if ($form1 !== null && $form1 !== 'none') {
+                $titleHtml .= ' <span class="badge badge--role">1 сем.: '
+                    . e(curriculum_attestation_form_label($form1)) . '</span>';
+            }
+            if ($form2 !== null && $form2 !== 'none' && $form2 !== $form1) {
+                $titleHtml .= ' <span class="badge badge--role">2 сем.: '
+                    . e(curriculum_attestation_form_label($form2)) . '</span>';
+            }
+        } elseif ($isPassMode) {
             $titleHtml .= ' <span class="badge badge--role">зачёт</span>';
         }
 
@@ -998,6 +1216,7 @@ function render_curriculum_semester_table(
                 . ' data-start-abs="' . (int) ($item['start_abs_semester'] ?? 1) . '"'
                 . ' data-end-abs="' . (int) ($item['end_abs_semester'] ?? 1) . '"'
                 . ' data-teacher-id="' . (int) ($item['teacher_id'] ?? 0) . '"'
+                . ' data-teacher2-id="' . (int) ($item['teacher2_id'] ?? 0) . '"'
                 . ' data-has-parts="' . ($children !== [] ? '1' : '0') . '"'
                 . ' data-redirect-tab="subjects"'
                 . '>Редактировать</button>'
@@ -1017,9 +1236,12 @@ function render_curriculum_semester_table(
                 . ' data-subject-name="' . e($item['subject_name']) . '"'
                 . ' data-semester="' . e((string) $item['semester']) . '"'
                 . ' data-teacher-id="' . (int) ($item['teacher_id'] ?? 0) . '"'
+                . ' data-teacher2-id="' . (int) ($item['teacher2_id'] ?? 0) . '"'
                 . ' data-has-parts="' . ($children !== [] || $isComposite ? '1' : '0') . '"'
                 . ' data-grading-mode="' . ($isPassMode ? 'pass' : 'grade') . '"'
+                . ' data-grading-mode-2="' . e((string) ($item['grading_mode_2'] ?? '')) . '"'
                 . ' data-attestation-form="' . e((string) ($item['attestation_form'] ?? '')) . '"'
+                . ' data-attestation-form-2="' . e((string) ($item['attestation_form_2'] ?? '')) . '"'
                 . '>Изменить</button>'
                 . '<a href="curriculum_ktp.php?item_id=' . $id . '&group_id=' . $groupId . '&year=' . $year
                 . '" class="btn btn--ghost btn--sm">КТП</a>'
@@ -1039,7 +1261,7 @@ function render_curriculum_semester_table(
         foreach ($children as $part) {
             $partId = (int) $part['id'];
             $partSemester = (string) ($part['semester'] ?? 'both');
-            $partTeacher = trim((string) ($part['teacher_name'] ?? ''));
+            $partTeacher = curriculum_format_teachers_label($part);
             if ($partTeacher === '') {
                 $partTeacher = '—';
             }
@@ -1062,6 +1284,7 @@ function render_curriculum_semester_table(
                 . ' data-parent-item-id="' . $id . '"'
                 . ' data-subject-name="' . e((string) $part['subject_name']) . '"'
                 . ' data-teacher-id="' . (int) ($part['teacher_id'] ?? 0) . '"'
+                . ' data-teacher2-id="' . (int) ($part['teacher2_id'] ?? 0) . '"'
                 . ' data-semester="' . e($partSemester) . '"'
                 . ' data-attestation-form="' . e((string) ($part['attestation_form'] ?? '')) . '"'
                 . '>Изменить</button>'

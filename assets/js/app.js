@@ -2841,15 +2841,49 @@ document.addEventListener('DOMContentLoaded', () => {
         input.addEventListener('input', filterRows);
     });
 
+    const syncCurriculumSem2Modes = (root, semesterValue) => {
+        if (!root) {
+            return;
+        }
+        const box = root.querySelector('[data-curriculum-sem2-modes], [data-curriculum-edit-sem2-modes]');
+        const both = String(semesterValue || '') === 'both';
+        if (box) {
+            box.hidden = !both;
+        }
+        const modeLabel = root.querySelector('[data-curriculum-mode-sem1-label], [data-curriculum-edit-mode-sem1-label]');
+        const attLabel = root.querySelector('[data-curriculum-att-sem1-label], [data-curriculum-edit-att-sem1-label]');
+        if (modeLabel) {
+            modeLabel.textContent = both
+                ? '1 семестр: зачёт (Зачтено / Не зачтено)'
+                : 'Зачёт (Зачтено / Не зачтено)';
+        }
+        if (attLabel) {
+            attLabel.textContent = both
+                ? '1 семестр: промежуточная аттестация'
+                : 'Промежуточная аттестация';
+        }
+    };
+
+    const curriculumAddForm = document.querySelector('[data-curriculum-add-form]');
+    if (curriculumAddForm) {
+        const addSemester = curriculumAddForm.querySelector('[name="semester"]');
+        const syncAdd = () => syncCurriculumSem2Modes(curriculumAddForm, addSemester?.value || '1');
+        addSemester?.addEventListener('change', syncAdd);
+        syncAdd();
+    }
+
     const curriculumEditModal = document.querySelector('[data-curriculum-edit-modal]');
     if (curriculumEditModal) {
         const idInput = curriculumEditModal.querySelector('[data-curriculum-edit-id]');
         const subjectInput = curriculumEditModal.querySelector('[data-curriculum-edit-subject]');
         const semesterSelect = curriculumEditModal.querySelector('[data-curriculum-edit-semester]');
         const teacherSelect = curriculumEditModal.querySelector('[data-curriculum-edit-teacher]');
+        const teacher2Select = curriculumEditModal.querySelector('[data-curriculum-edit-teacher2]');
         const hasPartsInput = curriculumEditModal.querySelector('[data-curriculum-edit-has-parts]');
         const gradingPassInput = curriculumEditModal.querySelector('[data-curriculum-edit-grading-pass]');
+        const gradingPass2Input = curriculumEditModal.querySelector('[data-curriculum-edit-grading-pass-2]');
         const attestationSelect = curriculumEditModal.querySelector('[data-curriculum-edit-attestation]');
+        const attestation2Select = curriculumEditModal.querySelector('[data-curriculum-edit-attestation-2]');
 
         const openCurriculumEdit = (button) => {
             if (idInput) {
@@ -2865,21 +2899,36 @@ document.addEventListener('DOMContentLoaded', () => {
                 const teacherId = button.dataset.teacherId || '';
                 teacherSelect.value = teacherId === '0' ? '' : teacherId;
             }
+            if (teacher2Select) {
+                const teacher2Id = button.dataset.teacher2Id || '';
+                teacher2Select.value = teacher2Id === '0' ? '' : teacher2Id;
+            }
             if (hasPartsInput) {
                 hasPartsInput.checked = button.dataset.hasParts === '1';
             }
             if (gradingPassInput) {
                 gradingPassInput.checked = button.dataset.gradingMode === 'pass';
             }
+            if (gradingPass2Input) {
+                gradingPass2Input.checked = button.dataset.gradingMode2 === 'pass';
+            }
             if (attestationSelect) {
                 attestationSelect.value = button.dataset.attestationForm || '';
             }
+            if (attestation2Select) {
+                attestation2Select.value = button.dataset.attestationForm2 || '';
+            }
+            syncCurriculumSem2Modes(curriculumEditModal, semesterSelect?.value || '1');
             curriculumEditModal.hidden = false;
             document.body.classList.add('modal-open');
             if (subjectInput) {
                 subjectInput.focus();
             }
         };
+
+        semesterSelect?.addEventListener('change', () => {
+            syncCurriculumSem2Modes(curriculumEditModal, semesterSelect.value);
+        });
 
         const closeCurriculumEdit = () => {
             curriculumEditModal.hidden = true;
@@ -2933,6 +2982,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const partParentInput = curriculumPartEditModal.querySelector('[data-curriculum-part-edit-parent]');
         const partSubjectInput = curriculumPartEditModal.querySelector('[data-curriculum-part-edit-subject]');
         const partTeacherSelect = curriculumPartEditModal.querySelector('[data-curriculum-part-edit-teacher]');
+        const partTeacher2Select = curriculumPartEditModal.querySelector('[data-curriculum-part-edit-teacher2]');
         const partSemesterSelect = curriculumPartEditModal.querySelector('[data-curriculum-part-edit-semester]');
         const partAttestationSelect = curriculumPartEditModal.querySelector('[data-curriculum-part-edit-attestation]');
 
@@ -2949,6 +2999,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (partTeacherSelect) {
                 const teacherId = button.dataset.teacherId || '';
                 partTeacherSelect.value = teacherId === '0' ? '' : teacherId;
+            }
+            if (partTeacher2Select) {
+                const teacher2Id = button.dataset.teacher2Id || '';
+                partTeacher2Select.value = teacher2Id === '0' ? '' : teacher2Id;
             }
             if (partSemesterSelect) {
                 partSemesterSelect.value = button.dataset.semester || '1';
@@ -3074,6 +3128,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const mdkStartSelect = curriculumMdkModal.querySelector('[data-curriculum-mdk-start]');
         const mdkEndSelect = curriculumMdkModal.querySelector('[data-curriculum-mdk-end]');
         const mdkTeacherSelect = curriculumMdkModal.querySelector('[data-curriculum-mdk-teacher]');
+        const mdkTeacher2Select = curriculumMdkModal.querySelector('[data-curriculum-mdk-teacher2]');
         const mdkRedirectInput = curriculumMdkModal.querySelector('[data-curriculum-mdk-redirect]');
         const mdkHasPartsInput = curriculumMdkModal.querySelector('[data-curriculum-mdk-has-parts]');
         const mdkPartsField = curriculumMdkModal.querySelector('[data-curriculum-mdk-parts-field]');
@@ -3108,6 +3163,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (mdkTeacherSelect) {
                 const teacherId = button.getAttribute('data-teacher-id') || '';
                 mdkTeacherSelect.value = teacherId === '0' ? '' : teacherId;
+            }
+            if (mdkTeacher2Select) {
+                const teacher2Id = button.getAttribute('data-teacher2-id') || '';
+                mdkTeacher2Select.value = teacher2Id === '0' ? '' : teacher2Id;
             }
             if (mdkRedirectInput) {
                 mdkRedirectInput.value = button.getAttribute('data-redirect-tab') || 'modules';
@@ -3828,6 +3887,34 @@ document.addEventListener('DOMContentLoaded', () => {
                 order,
                 sort: table.dataset.sortKey || '',
                 dir: table.dataset.sortDir || 'desc',
+            });
+        });
+    });
+
+    document.querySelectorAll('[data-teacher-digital-export]').forEach((box) => {
+        box.addEventListener('click', (event) => {
+            const btn = event.target.closest('[data-export-format]');
+            if (!btn || !box.dataset.exportUrl) {
+                return;
+            }
+            const format = btn.dataset.exportFormat;
+            const table = document.querySelector('[data-teacher-digital-table]');
+            if (!format || !table) {
+                return;
+            }
+
+            const order = Array.from(table.tBodies[0]?.rows || [])
+                .map((row) => row.dataset.rowKey || '')
+                .filter(Boolean)
+                .join('|');
+
+            submitExportForm(box.dataset.exportUrl, {
+                csrf_token: box.dataset.csrf || '',
+                format,
+                year: box.dataset.year || '',
+                sem: box.dataset.sem || '',
+                source: box.dataset.source || 'manual_brs',
+                order,
             });
         });
     });

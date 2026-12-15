@@ -237,15 +237,25 @@ function get_teacher_assigned_subjects(int $teacherId, ?string $academicYear = n
         $sql .= ', ci.parent_item_id,
             (SELECT COUNT(*) FROM curriculum_items ch WHERE ch.parent_item_id = ci.id) AS children_count';
     }
+    $teacher2Col = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'teacher2_id'")->fetch();
+    if ($teacher2Col) {
+        $sql .= ', ci.teacher2_id';
+    }
     $sql .= ' FROM curriculum_items ci
          INNER JOIN subjects sub ON sub.id = ci.subject_id
          INNER JOIN curriculum_plans cp ON cp.id = ci.curriculum_plan_id
          INNER JOIN study_groups g ON g.id = cp.group_id
          INNER JOIN specialties sp ON sp.id = g.specialty_id
-         WHERE ci.teacher_id = ? AND cp.academic_year = ?
+         WHERE cp.academic_year = ? AND (ci.teacher_id = ?'
+         . ($teacher2Col ? ' OR ci.teacher2_id = ?' : '')
+         . ')
          ORDER BY g.number ASC, sub.name ASC, ci.semester ASC';
     $stmt = db()->prepare($sql);
-    $stmt->execute([$teacherId, $academicYear]);
+    $stmt->execute(
+        $teacher2Col
+            ? [$academicYear, $teacherId, $teacherId]
+            : [$academicYear, $teacherId]
+    );
     $rows = $stmt->fetchAll();
     require_once __DIR__ . '/curriculum_composites.php';
 
@@ -273,5 +283,5 @@ function can_manage_item_ktp(int $curriculumItemId): bool
 
     $user = current_user();
 
-    return $user !== null && (int) ($item['teacher_id'] ?? 0) === (int) $user['id'];
+    return $user !== null && curriculum_item_is_assigned_teacher($item, (int) $user['id']);
 }

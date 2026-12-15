@@ -117,7 +117,7 @@ require __DIR__ . '/../includes/header.php';
                             <?php
                             $itemId = (int) $subject['curriculum_item_id'];
                             $value = $grades[$studentId][$itemId] ?? null;
-                            $cellPass = curriculum_item_is_pass_mode($subject);
+                            $cellPass = curriculum_item_is_pass_mode($subject, $semester);
                             ?>
                             <td class="gradebook-table__cell gradebook-table__grade-cell<?= $value === null && $isIgo ? ' gradebook-grade--igo' : '' ?>">
                                 <?= $value !== null

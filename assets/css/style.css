@@ -10772,3 +10772,25 @@ html.page-loader-on .page-loader {
     }
 }
 
+
+@media print {
+    body:has(.teacher-digital-report-page) .teacher-digital-no-print,
+    body:has(.teacher-digital-report-page) .admin-tabs,
+    body:has(.teacher-digital-report-page) .header,
+    body:has(.teacher-digital-report-page) .footer,
+    body:has(.teacher-digital-report-page) .curator-sidebar,
+    body:has(.teacher-digital-report-page) .curator-sidebar__backdrop,
+    body:has(.teacher-digital-report-page) .app-bottom-nav {
+        display: none !important;
+    }
+
+    body:has(.teacher-digital-report-page) .teacher-digital-print-header {
+        display: block !important;
+    }
+
+    body:has(.teacher-digital-report-page) .panel {
+        box-shadow: none !important;
+        border: none !important;
+        break-inside: avoid;
+    }
+}

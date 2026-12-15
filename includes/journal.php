@@ -44,12 +44,25 @@ function get_journal_assignments_for_user(
     if ($attestationFormCol) {
         $sql .= ', ci.attestation_form';
     }
+    if (db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'grading_mode_2'")->fetch()) {
+        $sql .= ', ci.grading_mode_2';
+    }
+    if (db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'attestation_form_2'")->fetch()) {
+        $sql .= ', ci.attestation_form_2';
+    }
+    $teacher2Col = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'teacher2_id'")->fetch();
+    if ($teacher2Col) {
+        $sql .= ', ci.teacher2_id, u2.full_name AS teacher2_name';
+    }
     $sql .= ' FROM curriculum_items ci
             INNER JOIN subjects sub ON sub.id = ci.subject_id
             INNER JOIN curriculum_plans cp ON cp.id = ci.curriculum_plan_id
             INNER JOIN study_groups g ON g.id = cp.group_id
             INNER JOIN specialties sp ON sp.id = g.specialty_id
             LEFT JOIN users u ON u.id = ci.teacher_id';
+    if ($teacher2Col) {
+        $sql .= ' LEFT JOIN users u2 ON u2.id = ci.teacher2_id';
+    }
     if ($parentCol) {
         $sql .= ' LEFT JOIN curriculum_items parent_ci ON parent_ci.id = ci.parent_item_id
                   LEFT JOIN subjects parent_sub ON parent_sub.id = parent_ci.subject_id';
@@ -112,11 +125,14 @@ function get_journal_mdk_assignments(string $academicYear, ?string $semester = n
     $gradingSelect = $gradingModeCol ? ', ci.grading_mode' : '';
     $attestationFormCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'attestation_form'")->fetch();
     $attestationSelect = $attestationFormCol ? ', ci.attestation_form' : '';
+    $teacher2Col = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'teacher2_id'")->fetch();
+    $teacher2Select = $teacher2Col ? ', ci.teacher2_id, u2.full_name AS teacher2_name' : '';
+    $teacher2Join = $teacher2Col ? ' LEFT JOIN users u2 ON u2.id = ci.teacher2_id' : '';
 
     $stmt = db()->prepare(
         'SELECT ci.id AS curriculum_item_id, ci.semester, ci.teacher_id,
                 ci.item_type, ci.start_abs_semester, ci.end_abs_semester'
-                . $parentSelect . $gradingSelect . $attestationSelect . ',
+                . $parentSelect . $gradingSelect . $attestationSelect . $teacher2Select . ',
                 sub.name AS subject_name,
                 g.id AS group_id, g.number AS group_number' . $courseSelect . ',
                 sp.name AS specialty_name,
@@ -127,7 +143,7 @@ function get_journal_mdk_assignments(string $academicYear, ?string $semester = n
          INNER JOIN curriculum_plans cp ON cp.id = ci.curriculum_plan_id
          INNER JOIN study_groups g ON g.id = cp.group_id
          INNER JOIN specialties sp ON sp.id = g.specialty_id
-         LEFT JOIN users u ON u.id = ci.teacher_id
+         LEFT JOIN users u ON u.id = ci.teacher_id' . $teacher2Join . '
          WHERE ci.item_type = \'mdk\''
     );
     $stmt->execute([$academicYear]);

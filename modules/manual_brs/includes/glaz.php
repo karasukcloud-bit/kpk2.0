@@ -81,6 +81,10 @@ function get_all_manual_brs_academic_debts(): array
                     if ($itemTeacherId > 0) {
                         $suggestedCommissionIds[] = $itemTeacherId;
                     }
+                    $itemTeacher2Id = (int) ($subject['teacher2_id'] ?? 0);
+                    if ($itemTeacher2Id > 0) {
+                        $suggestedCommissionIds[] = $itemTeacher2Id;
+                    }
 
                     $children = $batchCtx['children'][$itemId] ?? [];
                     if ($children !== []) {

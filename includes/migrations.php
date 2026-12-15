@@ -2124,6 +2124,9 @@ function ensure_curriculum_modules_schema(PDO $pdo): void
         'end_abs_semester' => 'ADD end_abs_semester TINYINT UNSIGNED NULL DEFAULT NULL AFTER start_abs_semester',
         'grading_mode' => "ADD grading_mode ENUM('grade', 'pass') NOT NULL DEFAULT 'grade' AFTER semester",
         'attestation_form' => "ADD attestation_form ENUM('none', 'credit', 'diff_credit', 'exam') NULL DEFAULT NULL AFTER grading_mode",
+        'grading_mode_2' => "ADD grading_mode_2 ENUM('grade', 'pass') NULL DEFAULT NULL AFTER attestation_form",
+        'attestation_form_2' => "ADD attestation_form_2 ENUM('none', 'credit', 'diff_credit', 'exam') NULL DEFAULT NULL AFTER grading_mode_2",
+        'teacher2_id' => 'ADD teacher2_id INT UNSIGNED NULL DEFAULT NULL AFTER teacher_id',
     ];
 
     foreach ($columns as $name => $ddl) {

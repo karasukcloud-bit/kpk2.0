@@ -168,7 +168,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null) {
 $students = $assignment ? get_students_by_group((int) $assignment['group_id']) : [];
 $lessons = $assignment ? get_journal_lessons($itemId) : [];
 $grades = $assignment ? get_journal_grades($itemId) : [];
-$journalIsPass = $assignment ? curriculum_item_is_pass_mode($assignment) : false;
+$journalIsPass = $assignment ? curriculum_item_is_pass_mode($assignment, $semester) : false;
 $totals = $assignment ? build_journal_totals($students, $lessons, $grades, null, $journalIsPass) : [];
 $ktpProgress = $assignment ? get_ktp_topics_with_progress($itemId) : [];
 $journalItem = $itemId > 0 ? get_curriculum_item_by_id($itemId) : null;
@@ -182,7 +182,7 @@ $isAttestationOnly = $journalMode === 'attestation_only';
 $isJournalPart = (int) ($assignment['parent_item_id'] ?? 0) > 0;
 $compositeJournal = null;
 $paLesson = null;
-$showPa = $assignment !== null && curriculum_item_has_attestation($assignment);
+$showPa = $assignment !== null && curriculum_item_has_attestation($assignment, $semester);
 if (
     $assignment !== null
     && $isAttestationOnly
@@ -342,9 +342,10 @@ require __DIR__ . '/../includes/header.php';
                                                 <span class="journal-lesson-topic" title="<?= e((string) $child['subject_name']) ?>">
                                                     <?= e((string) $child['subject_name']) ?>
                                                 </span>
-                                                <?php if (!empty($child['teacher_name'])): ?>
+                                                <?php $childTeachers = curriculum_format_teachers_label($child); ?>
+                                                <?php if ($childTeachers !== ''): ?>
                                                 <span class="text-muted" style="display:block;font-size:0.75rem">
-                                                    <?= e((string) $child['teacher_name']) ?>
+                                                    <?= e($childTeachers) ?>
                                                 </span>
                                                 <?php endif; ?>
                                             </th>
@@ -742,7 +743,7 @@ require __DIR__ . '/../includes/header.php';
                         class="btn btn--ghost btn--sm"
                     >← К предметам</a>
                 </div>
-                <?php $parentShowsPa = curriculum_item_has_attestation($selectedParent); ?>
+                <?php $parentShowsPa = curriculum_item_has_attestation($selectedParent, $semester); ?>
                 <p class="text-muted">
                     Группа <?= e($selectedGroup['group_number']) ?>
                     · <?= $parentShowsPa ? 'выберите раздел или ПА' : 'выберите раздел' ?>
@@ -775,8 +776,9 @@ require __DIR__ . '/../includes/header.php';
                         <strong><?= e($part['subject_name']) ?></strong>
                         <span class="badge badge--role">раздел</span>
                         <span class="text-muted"><?= e(semester_label((string) ($part['semester'] ?? 'both'))) ?></span>
-                        <?php if (!empty($part['teacher_name'])): ?>
-                        <span class="journal-choice__meta">Преп.: <?= e($part['teacher_name']) ?></span>
+                        <?php $partTeachers = curriculum_format_teachers_label($part); ?>
+                        <?php if ($partTeachers !== ''): ?>
+                        <span class="journal-choice__meta">Преп.: <?= e($partTeachers) ?></span>
                         <?php else: ?>
                         <span class="journal-choice__meta">Преподаватель не назначен</span>
                         <?php endif; ?>
@@ -820,10 +822,13 @@ require __DIR__ . '/../includes/header.php';
                                 <span class="text-muted"><?= e(semester_label((string) ($subject['semester'] ?? 'both'))) ?></span>
                                 <?php if ($hasParts): ?>
                                     <span class="journal-choice__meta">Открыть список разделов</span>
-                                <?php elseif (!empty($subject['teacher_name'])): ?>
-                                    <span class="journal-choice__meta">Преп.: <?= e($subject['teacher_name']) ?></span>
                                 <?php else: ?>
-                                    <span class="journal-choice__meta">Преподаватель не назначен</span>
+                                    <?php $teachersLabel = curriculum_format_teachers_label($subject); ?>
+                                    <?php if ($teachersLabel !== ''): ?>
+                                        <span class="journal-choice__meta">Преп.: <?= e($teachersLabel) ?></span>
+                                    <?php else: ?>
+                                        <span class="journal-choice__meta">Преподаватель не назначен</span>
+                                    <?php endif; ?>
                                 <?php endif; ?>
                             </a>
                         <?php endforeach; ?>

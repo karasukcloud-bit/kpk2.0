@@ -64,7 +64,8 @@ if (curriculum_item_has_children($itemId, $compositeSemester)) {
     $lessons = get_journal_lessons($itemId);
     $grades = get_journal_grades($itemId);
     $item = get_curriculum_item_by_id($itemId);
-    $isPass = $item !== null && curriculum_item_is_pass_mode($item);
+    $activeSem = get_active_gradebook_period()['semester'] ?? '1';
+    $isPass = $item !== null && curriculum_item_is_pass_mode($item, (string) $activeSem);
     $totals = build_journal_totals($students, $lessons, $grades, null, $isPass);
 }
 

@@ -52,7 +52,7 @@ if ($assignment !== null) {
         $lessons,
         $grades,
         $gradingConfig,
-        curriculum_item_is_pass_mode($assignment)
+        curriculum_item_is_pass_mode($assignment, $semester)
     );
 }
 

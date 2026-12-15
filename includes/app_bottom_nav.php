@@ -43,7 +43,7 @@ if ($role === 'curator') {
     $items = [
         ['tabs' => ['subjects'], 'href' => $appBase . 'teacher/subjects.php', 'icon' => 'home', 'label' => 'Главная'],
         ['tabs' => ['journal'], 'href' => $appBase . 'teacher/journal.php', 'icon' => 'grades', 'label' => 'Журнал'],
-        ['tabs' => ['practice', 'ktp_constructor', 'manual_brs'], 'href' => $appBase . 'teacher/practice.php', 'icon' => 'report', 'label' => 'Ещё'],
+        ['tabs' => ['practice', 'ktp_constructor', 'manual_brs', 'digital_report'], 'href' => $appBase . 'teacher/digital_report.php', 'icon' => 'report', 'label' => 'Отчёт'],
         ['tabs' => ['cabinet'], 'href' => $appBase . 'cabinet.php', 'icon' => 'user', 'label' => 'Профиль'],
     ];
 } elseif ($role === 'deputy') {

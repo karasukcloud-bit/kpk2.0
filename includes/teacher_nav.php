@@ -30,6 +30,10 @@ if (!empty($useAppShell) || !empty($useCuratorShell)) {
         Ручное БРС
     </a>
     <?php endif; ?>
+    <a href="<?= e(app_base_path()) ?>teacher/digital_report.php"
+       class="admin-tabs__item<?= $currentTeacherTab === 'digital_report' ? ' admin-tabs__item--active' : '' ?>">
+        Цифровой отчёт
+    </a>
     <a href="<?= e(app_base_path()) ?>teacher/testoria.php"
        class="admin-tabs__item<?= $currentTeacherTab === 'testoria' ? ' admin-tabs__item--active' : '' ?>"
        target="_blank"

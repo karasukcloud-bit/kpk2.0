@@ -144,6 +144,12 @@ function build_app_shell(string $role, string $tab, string $appBase, int $curato
         if ($manualBrs) {
             $items[] = ['tab' => 'manual_brs', 'href' => $base . 'manual_brs.php', 'icon' => 'grades', 'label' => 'Ручное БРС'];
         }
+        $items[] = [
+            'tab' => 'digital_report',
+            'href' => $base . 'digital_report.php',
+            'icon' => 'stats',
+            'label' => 'Цифровой отчёт',
+        ];
 
         return [
             'role' => 'teacher',

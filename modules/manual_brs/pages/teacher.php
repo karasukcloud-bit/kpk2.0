@@ -196,7 +196,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                 } else {
                     $paPoints = null;
                     $paPosted = array_key_exists('pa_points', $_POST) || array_key_exists('pa_grade', $_POST);
-                    $allowPaPost = $assignment !== null && curriculum_item_has_attestation($assignment);
+                    $allowPaPost = $assignment !== null && curriculum_item_has_attestation($assignment, $semester);
                     if ($allowPaPost && $paPosted) {
                         $paRaw = $_POST['pa_points'] ?? $_POST['pa_grade'] ?? '';
                         $paResult = manual_brs_save_attestation(
@@ -407,7 +407,7 @@ $isAttestationOnly = $assignment !== null
     && (($assignment['journal_mode'] ?? '') === 'attestation_only');
 $isJournalPart = $assignment !== null
     && (int) ($assignment['parent_item_id'] ?? 0) > 0;
-$showPa = $assignment !== null && curriculum_item_has_attestation($assignment);
+$showPa = $assignment !== null && curriculum_item_has_attestation($assignment, $semester);
 
 if ($assignment !== null) {
     $transferParentId = $isJournalPart
@@ -864,7 +864,7 @@ require __DIR__ . '/../../../includes/header.php';
             <div class="panel__header panel__header--compact">
                 <div>
                     <h2><?= e($selectedParent['subject_name']) ?></h2>
-                    <?php $parentShowsPa = curriculum_item_has_attestation($selectedParent); ?>
+                    <?php $parentShowsPa = curriculum_item_has_attestation($selectedParent, $semester); ?>
                     <p class="text-muted">
                         Группа <?= e($selectedGroup['group_number']) ?>
                         · <?= $parentShowsPa ? 'выберите раздел или ПА' : 'выберите раздел' ?>
@@ -900,8 +900,9 @@ require __DIR__ . '/../../../includes/header.php';
                     <strong><?= e($part['subject_name']) ?></strong>
                     <span class="badge badge--role">раздел</span>
                     <span class="text-muted"><?= e(semester_label((string) ($part['semester'] ?? $semester))) ?></span>
-                    <?php if (!empty($part['teacher_name'])): ?>
-                    <span class="journal-choice__meta">Преп.: <?= e($part['teacher_name']) ?></span>
+                    <?php $partTeachers = curriculum_format_teachers_label($part); ?>
+                    <?php if ($partTeachers !== ''): ?>
+                    <span class="journal-choice__meta">Преп.: <?= e($partTeachers) ?></span>
                     <?php endif; ?>
                 </a>
                 <?php endforeach; ?>
@@ -944,8 +945,11 @@ require __DIR__ . '/../../../includes/header.php';
                             <span class="text-muted"><?= e(semester_label((string) ($subject['semester'] ?? $semester))) ?></span>
                             <?php if ($hasParts): ?>
                                 <span class="journal-choice__meta">Открыть список разделов</span>
-                            <?php elseif (!empty($subject['teacher_name'])): ?>
-                                <span class="journal-choice__meta">Преп.: <?= e($subject['teacher_name']) ?></span>
+                            <?php else: ?>
+                                <?php $subjectTeachers = curriculum_format_teachers_label($subject); ?>
+                                <?php if ($subjectTeachers !== ''): ?>
+                                <span class="journal-choice__meta">Преп.: <?= e($subjectTeachers) ?></span>
+                                <?php endif; ?>
                             <?php endif; ?>
                         </a>
                     <?php endforeach; ?>

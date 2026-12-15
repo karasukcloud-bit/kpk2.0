@@ -52,7 +52,7 @@ function manual_brs_get_gradebook_grades(
             $studentId = (int) $student['id'];
             $sem = manual_brs_resolve_from_batch($itemId, $studentId, $ctx);
             if ($sem['grade'] !== null) {
-                $isPass = !empty($sem['is_pass']) || curriculum_item_is_pass_mode($subject);
+                $isPass = !empty($sem['is_pass']) || curriculum_item_is_pass_mode($subject, $semester);
                 $grade = gradebook_countable_grade($sem['grade'], $isPass);
                 if ($grade !== null) {
                     $result[$studentId][$itemId] = $grade;
@@ -350,7 +350,7 @@ function manual_brs_group_list_status(
         if ($itemId <= 0) {
             continue;
         }
-        $isPass = curriculum_item_is_pass_mode($subject);
+        $isPass = curriculum_item_is_pass_mode($subject, $semester);
         foreach ($students as $student) {
             $studentId = (int) $student['id'];
             $sem = manual_brs_resolve_from_batch($itemId, $studentId, $batch);

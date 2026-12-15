@@ -52,6 +52,7 @@ $editFormData = [
     'subject_name' => '',
     'semester' => '1',
     'teacher_id' => 0,
+    'teacher2_id' => 0,
     'has_parts' => false,
     'grading_mode' => 'grade',
     'attestation_form' => null,
@@ -61,6 +62,7 @@ $partFormData = [
     'parent_item_id' => 0,
     'subject_name' => '',
     'teacher_id' => 0,
+    'teacher2_id' => 0,
     'semester' => '1',
     'attestation_form' => null,
 ];
@@ -77,6 +79,7 @@ $mdkFormData = [
     'start_abs_semester' => 1,
     'end_abs_semester' => 1,
     'teacher_id' => 0,
+    'teacher2_id' => 0,
     'code' => '',
     'has_parts' => false,
     'attestation_form' => null,
@@ -105,6 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'subject_name' => (string) ($_POST['subject_name'] ?? ''),
             'semester' => (string) ($_POST['semester'] ?? '1'),
             'teacher_id' => (int) ($_POST['teacher_id'] ?? 0),
+            'teacher2_id' => (int) ($_POST['teacher2_id'] ?? 0),
             'has_parts' => !empty($_POST['has_parts']),
             'grading_mode' => !empty($_POST['grading_mode_pass']) ? 'pass' : 'grade',
             'attestation_form' => normalize_curriculum_attestation_form($_POST['attestation_form'] ?? null),
@@ -129,26 +133,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $redirectManageParts = 0;
 
         if ($action === 'add_item') {
+            $addSem = (string) ($_POST['semester'] ?? '');
             $result = add_curriculum_item(
                 $planId,
                 $_POST['subject_name'] ?? '',
-                $_POST['semester'] ?? '',
+                $addSem,
                 (int) ($_POST['teacher_id'] ?? 0) ?: null,
                 !empty($_POST['grading_mode_pass']) ? 'pass' : 'grade',
-                $_POST['attestation_form'] ?? null
+                $_POST['attestation_form'] ?? null,
+                $addSem === 'both'
+                    ? (!empty($_POST['grading_mode_pass_2']) ? 'pass' : 'grade')
+                    : null,
+                $addSem === 'both' ? ($_POST['attestation_form_2'] ?? null) : null
             );
+            if ($result['success'] && !empty($result['id'])) {
+                curriculum_set_teacher2(
+                    (int) $result['id'],
+                    (int) ($_POST['teacher2_id'] ?? 0) ?: null
+                );
+            }
             if ($result['success'] && !empty($_POST['has_parts'])) {
                 $redirectManageParts = (int) ($result['id'] ?? 0);
             }
         } elseif ($action === 'update_item') {
             $itemId = (int) ($_POST['item_id'] ?? 0);
+            $updSem = (string) ($_POST['semester'] ?? '');
             $result = update_curriculum_item(
                 $itemId,
                 $_POST['subject_name'] ?? '',
-                $_POST['semester'] ?? '',
+                $updSem,
                 (int) ($_POST['teacher_id'] ?? 0) ?: null,
                 !empty($_POST['grading_mode_pass']) ? 'pass' : 'grade',
-                $_POST['attestation_form'] ?? null
+                $_POST['attestation_form'] ?? null,
+                (int) ($_POST['teacher2_id'] ?? 0) ?: null,
+                $updSem === 'both'
+                    ? (!empty($_POST['grading_mode_pass_2']) ? 'pass' : 'grade')
+                    : null,
+                $updSem === 'both' ? ($_POST['attestation_form_2'] ?? null) : null
             );
             if ($result['success'] && !empty($_POST['has_parts'])) {
                 $redirectManageParts = $itemId;
@@ -249,6 +270,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 (int) ($_POST['teacher_id'] ?? 0) ?: null,
                 $_POST['attestation_form'] ?? null
             );
+            if ($result['success']) {
+                curriculum_set_teacher2(
+                    $mdkItemId,
+                    (int) ($_POST['teacher2_id'] ?? 0) ?: null
+                );
+            }
             if ($result['success'] && !empty($_POST['has_parts'])) {
                 $redirectManageParts = $mdkItemId;
                 $tabAfter = 'subjects';
@@ -263,6 +290,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'start_abs_semester' => (int) ($_POST['start_abs_semester'] ?? 1),
                     'end_abs_semester' => (int) ($_POST['end_abs_semester'] ?? 1),
                     'teacher_id' => (int) ($_POST['teacher_id'] ?? 0),
+                    'teacher2_id' => (int) ($_POST['teacher2_id'] ?? 0),
                     'code' => (string) ($_POST['mdk_code'] ?? ''),
                     'has_parts' => !empty($_POST['has_parts']),
                     'attestation_form' => normalize_curriculum_attestation_form($_POST['attestation_form'] ?? null),
@@ -307,14 +335,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } elseif ($action === 'update_part') {
             $parentPartId = (int) ($_POST['parent_item_id'] ?? 0);
+            $partItemId = (int) ($_POST['item_id'] ?? 0);
             $result = update_curriculum_item_part(
-                (int) ($_POST['item_id'] ?? 0),
+                $partItemId,
                 $_POST['subject_name'] ?? '',
                 (int) ($_POST['teacher_id'] ?? 0) ?: null,
                 (string) ($_POST['semester'] ?? ''),
                 $_POST['attestation_form'] ?? null
             );
             if ($result['success']) {
+                curriculum_set_teacher2(
+                    $partItemId,
+                    (int) ($_POST['teacher2_id'] ?? 0) ?: null
+                );
                 $redirectManageParts = $parentPartId;
             } else {
                 $openPartEditModal = true;
@@ -323,6 +356,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'parent_item_id' => $parentPartId,
                     'subject_name' => (string) ($_POST['subject_name'] ?? ''),
                     'teacher_id' => (int) ($_POST['teacher_id'] ?? 0),
+                    'teacher2_id' => (int) ($_POST['teacher2_id'] ?? 0),
                     'semester' => (string) ($_POST['semester'] ?? '1'),
                     'attestation_form' => normalize_curriculum_attestation_form($_POST['attestation_form'] ?? null),
                 ];
@@ -411,6 +445,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'subject_name' => (string) ($_POST['subject_name'] ?? ''),
                 'semester' => (string) ($_POST['semester'] ?? '1'),
                 'teacher_id' => (int) ($_POST['teacher_id'] ?? 0),
+                'teacher2_id' => (int) ($_POST['teacher2_id'] ?? 0),
                 'has_parts' => !empty($_POST['has_parts']),
                 'grading_mode' => !empty($_POST['grading_mode_pass']) ? 'pass' : 'grade',
                 'attestation_form' => normalize_curriculum_attestation_form($_POST['attestation_form'] ?? null),
@@ -599,6 +634,7 @@ require __DIR__ . '/../header.php';
             $addName = $addFailed ? (string) ($editFormData['subject_name'] ?? '') : '';
             $addSemester = $addFailed ? (string) ($editFormData['semester'] ?? '1') : '1';
             $selectedTeacherId = $addFailed ? (int) ($editFormData['teacher_id'] ?? 0) : 0;
+            $selectedTeacher2Id = $addFailed ? (int) ($editFormData['teacher2_id'] ?? 0) : 0;
             $addHasParts = $addFailed && !empty($editFormData['has_parts']);
             $addPassMode = $addFailed && (($editFormData['grading_mode'] ?? 'grade') === 'pass');
             $addAttestationForm = $addFailed
@@ -630,21 +666,40 @@ require __DIR__ . '/../header.php';
                 </div>
             </div>
 
-            <div class="form__group">
-                <label for="teacher_id">Преподаватель</label>
-                <select id="teacher_id" name="teacher_id">
-                    <option value="">— Не назначен —</option>
-                    <?php
-                    foreach ($teachers as $teacher):
-                        if (!(int) $teacher['is_active'] && (int) $teacher['id'] !== $selectedTeacherId) {
-                            continue;
-                        }
-                    ?>
-                    <option value="<?= (int) $teacher['id'] ?>"<?= (int) $teacher['id'] === $selectedTeacherId ? ' selected' : '' ?>>
-                        <?= e($teacher['full_name']) ?>
-                    </option>
-                    <?php endforeach; ?>
-                </select>
+            <div class="form__row">
+                <div class="form__group">
+                    <label for="teacher_id">Преподаватель</label>
+                    <select id="teacher_id" name="teacher_id">
+                        <option value="">— Не назначен —</option>
+                        <?php
+                        foreach ($teachers as $teacher):
+                            if (!(int) $teacher['is_active'] && (int) $teacher['id'] !== $selectedTeacherId) {
+                                continue;
+                            }
+                        ?>
+                        <option value="<?= (int) $teacher['id'] ?>"<?= (int) $teacher['id'] === $selectedTeacherId ? ' selected' : '' ?>>
+                            <?= e($teacher['full_name']) ?>
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form__group">
+                    <label for="teacher2_id">Второй преподаватель</label>
+                    <select id="teacher2_id" name="teacher2_id">
+                        <option value="">— Нет —</option>
+                        <?php
+                        foreach ($teachers as $teacher):
+                            if (!(int) $teacher['is_active'] && (int) $teacher['id'] !== $selectedTeacher2Id) {
+                                continue;
+                            }
+                        ?>
+                        <option value="<?= (int) $teacher['id'] ?>"<?= (int) $teacher['id'] === $selectedTeacher2Id ? ' selected' : '' ?>>
+                            <?= e($teacher['full_name']) ?>
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <p class="text-muted form-hint">Оба ведут один журнал группы (например, по подгруппам).</p>
+                </div>
             </div>
 
             <div class="form__group form__group--checkbox">
@@ -660,17 +715,33 @@ require __DIR__ . '/../header.php';
                 <label class="checkbox-label">
                     <input type="checkbox" name="grading_mode_pass" value="1"
                         <?= $addPassMode ? ' checked' : '' ?>>
-                    Зачёт (Зачтено / Не зачтено)
+                    <span data-curriculum-mode-sem1-label>Зачёт (Зачтено / Не зачтено)</span>
                 </label>
-                <p class="text-muted form-hint">Итог: «Зачтено» при оценке ≥ 3 (порог «3» шкалы БРС), иначе «Не зачтено». В журнале и ручном БРС — текст и баллы.</p>
+                <p class="text-muted form-hint">Итог: «Зачтено» при оценке ≥ 3 (порог «3» шкалы БРС), иначе «Не зачтено».</p>
             </div>
 
             <div class="form__group">
-                <label for="attestation_form">Промежуточная аттестация</label>
+                <label for="attestation_form"><span data-curriculum-att-sem1-label>Промежуточная аттестация</span></label>
                 <select id="attestation_form" name="attestation_form">
                     <?= render_curriculum_attestation_form_options($addAttestationForm) ?>
                 </select>
-                <p class="text-muted form-hint">«По умолчанию» — старые правила (у предмета/родителя ПА есть, у раздела — нет). Уже выставленные отметки не меняются.</p>
+                <p class="text-muted form-hint">«По умолчанию» — старые правила. Уже выставленные отметки не меняются.</p>
+            </div>
+
+            <div data-curriculum-sem2-modes hidden>
+                <div class="form__group form__group--checkbox">
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="grading_mode_pass_2" value="1">
+                        2 семестр: зачёт (Зачтено / Не зачтено)
+                    </label>
+                </div>
+                <div class="form__group">
+                    <label for="attestation_form_2">2 семестр: промежуточная аттестация</label>
+                    <select id="attestation_form_2" name="attestation_form_2">
+                        <?= render_curriculum_attestation_form_options(null) ?>
+                    </select>
+                    <p class="text-muted form-hint">Например: 1 сем. — зачёт, 2 сем. — дифф. зачёт.</p>
+                </div>
             </div>
 
             <div class="form__actions">
@@ -824,6 +895,7 @@ require __DIR__ . '/../header.php';
                                                         data-start-abs="<?= (int) $child['start_abs_semester'] ?>"
                                                         data-end-abs="<?= (int) $child['end_abs_semester'] ?>"
                                                         data-teacher-id="<?= (int) ($child['teacher_id'] ?? 0) ?>"
+                                                        data-teacher2-id="<?= (int) ($child['teacher2_id'] ?? 0) ?>"
                                                         data-has-parts="<?= $mdkHasParts ? '1' : '0' ?>"
                                                         data-attestation-form="<?= e((string) ($child['attestation_form'] ?? '')) ?>"
                                                     >Редактировать</button>
@@ -1141,26 +1213,49 @@ require __DIR__ . '/../header.php';
                 </div>
             </div>
 
-            <div class="form__group">
-                <label for="edit_mdk_teacher">Преподаватель</label>
-                <select id="edit_mdk_teacher" name="teacher_id" data-curriculum-mdk-teacher>
-                    <option value="">— Не назначен —</option>
-                    <?php foreach ($teachers as $teacher): ?>
-                        <?php
-                        if (!(int) $teacher['is_active']
-                            && (int) $teacher['id'] !== (int) $mdkFormData['teacher_id']
-                        ) {
-                            continue;
-                        }
-                        ?>
-                    <option
-                        value="<?= (int) $teacher['id'] ?>"
-                        <?= (int) $teacher['id'] === (int) $mdkFormData['teacher_id'] ? ' selected' : '' ?>
-                    >
-                        <?= e($teacher['full_name']) ?>
-                    </option>
-                    <?php endforeach; ?>
-                </select>
+            <div class="form__row">
+                <div class="form__group">
+                    <label for="edit_mdk_teacher">Преподаватель</label>
+                    <select id="edit_mdk_teacher" name="teacher_id" data-curriculum-mdk-teacher>
+                        <option value="">— Не назначен —</option>
+                        <?php foreach ($teachers as $teacher): ?>
+                            <?php
+                            if (!(int) $teacher['is_active']
+                                && (int) $teacher['id'] !== (int) $mdkFormData['teacher_id']
+                            ) {
+                                continue;
+                            }
+                            ?>
+                        <option
+                            value="<?= (int) $teacher['id'] ?>"
+                            <?= (int) $teacher['id'] === (int) $mdkFormData['teacher_id'] ? ' selected' : '' ?>
+                        >
+                            <?= e($teacher['full_name']) ?>
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form__group">
+                    <label for="edit_mdk_teacher2">Второй преподаватель</label>
+                    <select id="edit_mdk_teacher2" name="teacher2_id" data-curriculum-mdk-teacher2>
+                        <option value="">— Нет —</option>
+                        <?php foreach ($teachers as $teacher): ?>
+                            <?php
+                            if (!(int) $teacher['is_active']
+                                && (int) $teacher['id'] !== (int) ($mdkFormData['teacher2_id'] ?? 0)
+                            ) {
+                                continue;
+                            }
+                            ?>
+                        <option
+                            value="<?= (int) $teacher['id'] ?>"
+                            <?= (int) $teacher['id'] === (int) ($mdkFormData['teacher2_id'] ?? 0) ? ' selected' : '' ?>
+                        >
+                            <?= e($teacher['full_name']) ?>
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
             </div>
 
             <div class="form__group form__group--checkbox" data-curriculum-mdk-parts-field>
@@ -1383,26 +1478,49 @@ require __DIR__ . '/../header.php';
                 </select>
             </div>
 
-            <div class="form__group">
-                <label for="edit_teacher_id">Преподаватель</label>
-                <select id="edit_teacher_id" name="teacher_id" data-curriculum-edit-teacher>
-                    <option value="">— Не назначен —</option>
-                    <?php foreach ($teachers as $teacher): ?>
-                        <?php
-                        if (!(int) $teacher['is_active']
-                            && (int) $teacher['id'] !== (int) $editFormData['teacher_id']
-                        ) {
-                            continue;
-                        }
-                        ?>
-                    <option
-                        value="<?= (int) $teacher['id'] ?>"
-                        <?= (int) $teacher['id'] === (int) $editFormData['teacher_id'] ? ' selected' : '' ?>
-                    >
-                        <?= e($teacher['full_name']) ?>
-                    </option>
-                    <?php endforeach; ?>
-                </select>
+            <div class="form__row">
+                <div class="form__group">
+                    <label for="edit_teacher_id">Преподаватель</label>
+                    <select id="edit_teacher_id" name="teacher_id" data-curriculum-edit-teacher>
+                        <option value="">— Не назначен —</option>
+                        <?php foreach ($teachers as $teacher): ?>
+                            <?php
+                            if (!(int) $teacher['is_active']
+                                && (int) $teacher['id'] !== (int) $editFormData['teacher_id']
+                            ) {
+                                continue;
+                            }
+                            ?>
+                        <option
+                            value="<?= (int) $teacher['id'] ?>"
+                            <?= (int) $teacher['id'] === (int) $editFormData['teacher_id'] ? ' selected' : '' ?>
+                        >
+                            <?= e($teacher['full_name']) ?>
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form__group">
+                    <label for="edit_teacher2_id">Второй преподаватель</label>
+                    <select id="edit_teacher2_id" name="teacher2_id" data-curriculum-edit-teacher2>
+                        <option value="">— Нет —</option>
+                        <?php foreach ($teachers as $teacher): ?>
+                            <?php
+                            if (!(int) $teacher['is_active']
+                                && (int) $teacher['id'] !== (int) ($editFormData['teacher2_id'] ?? 0)
+                            ) {
+                                continue;
+                            }
+                            ?>
+                        <option
+                            value="<?= (int) $teacher['id'] ?>"
+                            <?= (int) $teacher['id'] === (int) ($editFormData['teacher2_id'] ?? 0) ? ' selected' : '' ?>
+                        >
+                            <?= e($teacher['full_name']) ?>
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
             </div>
 
             <div class="form__group form__group--checkbox">
@@ -1428,13 +1546,13 @@ require __DIR__ . '/../header.php';
                         data-curriculum-edit-grading-pass
                         <?= (($editFormData['grading_mode'] ?? 'grade') === 'pass') ? ' checked' : '' ?>
                     >
-                    Зачёт (Зачтено / Не зачтено)
+                    <span data-curriculum-edit-mode-sem1-label>Зачёт (Зачтено / Не зачтено)</span>
                 </label>
                 <p class="text-muted form-hint">Итог: «Зачтено» при оценке ≥ 3 (порог «3» шкалы БРС).</p>
             </div>
 
             <div class="form__group">
-                <label for="edit_attestation_form">Промежуточная аттестация</label>
+                <label for="edit_attestation_form"><span data-curriculum-edit-att-sem1-label>Промежуточная аттестация</span></label>
                 <select
                     id="edit_attestation_form"
                     name="attestation_form"
@@ -1444,6 +1562,34 @@ require __DIR__ . '/../header.php';
                         normalize_curriculum_attestation_form($editFormData['attestation_form'] ?? null)
                     ) ?>
                 </select>
+            </div>
+
+            <div data-curriculum-edit-sem2-modes hidden>
+                <div class="form__group form__group--checkbox">
+                    <label class="checkbox-label">
+                        <input
+                            type="checkbox"
+                            name="grading_mode_pass_2"
+                            value="1"
+                            data-curriculum-edit-grading-pass-2
+                            <?= (($editFormData['grading_mode_2'] ?? '') === 'pass') ? ' checked' : '' ?>
+                        >
+                        2 семестр: зачёт (Зачтено / Не зачтено)
+                    </label>
+                </div>
+                <div class="form__group">
+                    <label for="edit_attestation_form_2">2 семестр: промежуточная аттестация</label>
+                    <select
+                        id="edit_attestation_form_2"
+                        name="attestation_form_2"
+                        data-curriculum-edit-attestation-2
+                    >
+                        <?= render_curriculum_attestation_form_options(
+                            normalize_curriculum_attestation_form($editFormData['attestation_form_2'] ?? null)
+                        ) ?>
+                    </select>
+                    <p class="text-muted form-hint">Например: 1 сем. — зачёт, 2 сем. — дифф. зачёт.</p>
+                </div>
             </div>
 
             <div class="form__actions">
@@ -1497,26 +1643,49 @@ require __DIR__ . '/../header.php';
                 <p class="form__hint">Раздел учитывается только в выбранном семестре (или в обоих).</p>
             </div>
 
-            <div class="form__group">
-                <label for="edit_part_teacher_id">Преподаватель</label>
-                <select id="edit_part_teacher_id" name="teacher_id" data-curriculum-part-edit-teacher>
-                    <option value="">— Не назначен —</option>
-                    <?php foreach ($teachers as $teacher): ?>
-                        <?php
-                        if (!(int) $teacher['is_active']
-                            && (int) $teacher['id'] !== (int) $partFormData['teacher_id']
-                        ) {
-                            continue;
-                        }
-                        ?>
-                    <option
-                        value="<?= (int) $teacher['id'] ?>"
-                        <?= (int) $teacher['id'] === (int) $partFormData['teacher_id'] ? ' selected' : '' ?>
-                    >
-                        <?= e($teacher['full_name']) ?>
-                    </option>
-                    <?php endforeach; ?>
-                </select>
+            <div class="form__row">
+                <div class="form__group">
+                    <label for="edit_part_teacher_id">Преподаватель</label>
+                    <select id="edit_part_teacher_id" name="teacher_id" data-curriculum-part-edit-teacher>
+                        <option value="">— Не назначен —</option>
+                        <?php foreach ($teachers as $teacher): ?>
+                            <?php
+                            if (!(int) $teacher['is_active']
+                                && (int) $teacher['id'] !== (int) $partFormData['teacher_id']
+                            ) {
+                                continue;
+                            }
+                            ?>
+                        <option
+                            value="<?= (int) $teacher['id'] ?>"
+                            <?= (int) $teacher['id'] === (int) $partFormData['teacher_id'] ? ' selected' : '' ?>
+                        >
+                            <?= e($teacher['full_name']) ?>
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form__group">
+                    <label for="edit_part_teacher2_id">Второй преподаватель</label>
+                    <select id="edit_part_teacher2_id" name="teacher2_id" data-curriculum-part-edit-teacher2>
+                        <option value="">— Нет —</option>
+                        <?php foreach ($teachers as $teacher): ?>
+                            <?php
+                            if (!(int) $teacher['is_active']
+                                && (int) $teacher['id'] !== (int) ($partFormData['teacher2_id'] ?? 0)
+                            ) {
+                                continue;
+                            }
+                            ?>
+                        <option
+                            value="<?= (int) $teacher['id'] ?>"
+                            <?= (int) $teacher['id'] === (int) ($partFormData['teacher2_id'] ?? 0) ? ' selected' : '' ?>
+                        >
+                            <?= e($teacher['full_name']) ?>
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
             </div>
 
             <div class="form__group">

@@ -110,6 +110,21 @@ function get_curriculum_item_children(int $parentItemId, ?string $semester = nul
         if (curriculum_items_has_column('attestation_form')) {
             $extraCols .= ', ci.attestation_form';
         }
+        if (curriculum_items_has_column('grading_mode_2')) {
+            $extraCols .= ', ci.grading_mode_2';
+        }
+        if (curriculum_items_has_column('attestation_form_2')) {
+            $extraCols .= ', ci.attestation_form_2';
+        }
+        if (curriculum_items_has_column('teacher2_id')) {
+            $extraCols .= ', ci.teacher2_id';
+        }
+    }
+    $teacher2Join = '';
+    $teacher2Select = '';
+    if (function_exists('curriculum_items_has_column') && curriculum_items_has_column('teacher2_id')) {
+        $teacher2Select = ', u2.full_name AS teacher2_name';
+        $teacher2Join = ' LEFT JOIN users u2 ON u2.id = ci.teacher2_id';
     }
 
     $stmt = db()->prepare(
@@ -117,10 +132,10 @@ function get_curriculum_item_children(int $parentItemId, ?string $semester = nul
                 ci.item_type, ci.module_id, ci.parent_item_id, ci.practice_kind, ci.component_index,
                 ci.start_abs_semester, ci.end_abs_semester' . $extraCols . ',
                 sub.name AS subject_name,
-                u.full_name AS teacher_name
+                u.full_name AS teacher_name' . $teacher2Select . '
          FROM curriculum_items ci
          INNER JOIN subjects sub ON sub.id = ci.subject_id
-         LEFT JOIN users u ON u.id = ci.teacher_id
+         LEFT JOIN users u ON u.id = ci.teacher_id' . $teacher2Join . '
          WHERE ci.parent_item_id = ?
          ORDER BY ci.sort_order ASC, sub.name ASC'
     );

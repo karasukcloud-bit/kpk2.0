@@ -794,7 +794,8 @@ function manual_brs_resolve_from_batch(int $curriculumItemId, int $studentId, ar
     $pa = $ctx['pa'][$curriculumItemId][$studentId] ?? null;
     $children = $ctx['children'][$curriculumItemId] ?? [];
     $item = $ctx['items'][$curriculumItemId] ?? null;
-    $parentHasPa = curriculum_item_has_attestation($item);
+    $modeSem = (string) ($ctx['semester'] ?? '1');
+    $parentHasPa = curriculum_item_has_attestation($item, $modeSem);
     $parentPa = $parentHasPa ? $pa : null;
 
     if ($children !== []) {
@@ -802,7 +803,7 @@ function manual_brs_resolve_from_batch(int $curriculumItemId, int $studentId, ar
         foreach ($children as $child) {
             $childId = (int) $child['id'];
             $points = $ctx['calc'][$childId][$studentId]['points'] ?? null;
-            $childPa = curriculum_item_has_attestation($child)
+            $childPa = curriculum_item_has_attestation($child, $modeSem)
                 ? ($ctx['pa'][$childId][$studentId] ?? null)
                 : null;
             $childSem = manual_brs_semester_total(
@@ -816,7 +817,7 @@ function manual_brs_resolve_from_batch(int $curriculumItemId, int $studentId, ar
         }
         $base = aggregate_composite_part_grades($partGrades);
         $grade = manual_brs_resolve_composite_with_pa_points($base, $parentPa);
-        $isPass = $item !== null && manual_brs_item_is_pass($curriculumItemId, $item);
+        $isPass = $item !== null && manual_brs_item_is_pass($curriculumItemId, $item, $modeSem);
         $paFailThreshold = function_exists('brs_pass_threshold') ? brs_pass_threshold() : 60.0;
         $display = $grade !== null
             ? ($isPass && function_exists('pass_fail_label_from_grade')
@@ -839,7 +840,7 @@ function manual_brs_resolve_from_batch(int $curriculumItemId, int $studentId, ar
     }
 
     $points = $ctx['calc'][$curriculumItemId][$studentId]['points'] ?? null;
-    $isPass = manual_brs_item_is_pass($curriculumItemId, $item);
+    $isPass = manual_brs_item_is_pass($curriculumItemId, $item, $modeSem);
 
     return manual_brs_semester_total(
         $points !== null ? (float) $points : null,
@@ -1124,7 +1125,7 @@ function manual_brs_transfer_parent_pa_to_parts(int $parentItemId): array
 /**
  * Итог семестра: для родителя с разделами — агрегация разделов + ПА родителя.
  */
-function manual_brs_item_is_pass(int $curriculumItemId, ?array $item = null): bool
+function manual_brs_item_is_pass(int $curriculumItemId, ?array $item = null, ?string $semester = null): bool
 {
     if ($item === null) {
         $item = get_curriculum_item_by_id($curriculumItemId);
@@ -1133,7 +1134,7 @@ function manual_brs_item_is_pass(int $curriculumItemId, ?array $item = null): bo
         return false;
     }
     if (function_exists('curriculum_item_is_pass_mode')) {
-        return curriculum_item_is_pass_mode($item);
+        return curriculum_item_is_pass_mode($item, $semester);
     }
 
     return (($item['grading_mode'] ?? 'grade') === 'pass');
