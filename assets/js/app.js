@@ -2848,6 +2848,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const semesterSelect = curriculumEditModal.querySelector('[data-curriculum-edit-semester]');
         const teacherSelect = curriculumEditModal.querySelector('[data-curriculum-edit-teacher]');
         const hasPartsInput = curriculumEditModal.querySelector('[data-curriculum-edit-has-parts]');
+        const gradingPassInput = curriculumEditModal.querySelector('[data-curriculum-edit-grading-pass]');
+        const attestationSelect = curriculumEditModal.querySelector('[data-curriculum-edit-attestation]');
 
         const openCurriculumEdit = (button) => {
             if (idInput) {
@@ -2865,6 +2867,12 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (hasPartsInput) {
                 hasPartsInput.checked = button.dataset.hasParts === '1';
+            }
+            if (gradingPassInput) {
+                gradingPassInput.checked = button.dataset.gradingMode === 'pass';
+            }
+            if (attestationSelect) {
+                attestationSelect.value = button.dataset.attestationForm || '';
             }
             curriculumEditModal.hidden = false;
             document.body.classList.add('modal-open');
@@ -2926,6 +2934,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const partSubjectInput = curriculumPartEditModal.querySelector('[data-curriculum-part-edit-subject]');
         const partTeacherSelect = curriculumPartEditModal.querySelector('[data-curriculum-part-edit-teacher]');
         const partSemesterSelect = curriculumPartEditModal.querySelector('[data-curriculum-part-edit-semester]');
+        const partAttestationSelect = curriculumPartEditModal.querySelector('[data-curriculum-part-edit-attestation]');
 
         const openCurriculumPartEdit = (button) => {
             if (partIdInput) {
@@ -2943,6 +2952,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (partSemesterSelect) {
                 partSemesterSelect.value = button.dataset.semester || '1';
+            }
+            if (partAttestationSelect) {
+                partAttestationSelect.value = button.dataset.attestationForm || '';
             }
             curriculumPartEditModal.hidden = false;
             document.body.classList.add('modal-open');
@@ -3065,6 +3077,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const mdkRedirectInput = curriculumMdkModal.querySelector('[data-curriculum-mdk-redirect]');
         const mdkHasPartsInput = curriculumMdkModal.querySelector('[data-curriculum-mdk-has-parts]');
         const mdkPartsField = curriculumMdkModal.querySelector('[data-curriculum-mdk-parts-field]');
+        const mdkAttestationSelect = curriculumMdkModal.querySelector('[data-curriculum-mdk-attestation]');
 
         const openCurriculumMdk = (button) => {
             if (mdkIdInput) {
@@ -3101,6 +3114,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (mdkHasPartsInput) {
                 mdkHasPartsInput.checked = button.getAttribute('data-has-parts') === '1';
+            }
+            if (mdkAttestationSelect) {
+                mdkAttestationSelect.value = button.getAttribute('data-attestation-form') || '';
             }
             if (mdkPartsField) {
                 mdkPartsField.hidden = false;

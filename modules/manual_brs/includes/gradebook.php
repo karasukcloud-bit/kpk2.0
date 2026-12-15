@@ -31,6 +31,7 @@ function manual_brs_get_gradebook_grades(
     ?array $batchContext = null
 ): array {
     require_once __DIR__ . '/data.php';
+    require_once __DIR__ . '/../../../includes/grading.php';
 
     $subjects = get_group_curriculum_subjects($groupId, $academicYear, $semester);
     if ($subjects === []) {
@@ -51,7 +52,11 @@ function manual_brs_get_gradebook_grades(
             $studentId = (int) $student['id'];
             $sem = manual_brs_resolve_from_batch($itemId, $studentId, $ctx);
             if ($sem['grade'] !== null) {
-                $result[$studentId][$itemId] = (int) $sem['grade'];
+                $isPass = !empty($sem['is_pass']) || curriculum_item_is_pass_mode($subject);
+                $grade = gradebook_countable_grade($sem['grade'], $isPass);
+                if ($grade !== null) {
+                    $result[$studentId][$itemId] = $grade;
+                }
             }
         }
     }
@@ -80,7 +85,7 @@ function manual_brs_failing_entries_for_student(
     foreach ($subjects as $subject) {
         $itemId = (int) $subject['curriculum_item_id'];
         $sem = manual_brs_resolve_from_batch($itemId, $studentId, $ctx);
-        if (($sem['grade'] ?? null) !== 2) {
+        if ((int) ($sem['grade'] ?? 0) !== 2) {
             continue;
         }
 
@@ -105,7 +110,7 @@ function manual_brs_failing_entries_for_student(
                 null,
                 null
             );
-            if (($childSem['grade'] ?? null) === 2) {
+            if ((int) ($childSem['grade'] ?? 0) === 2) {
                 $section = (string) ($child['subject_name'] ?? 'Раздел');
                 $partTwos[] = [
                     'discipline' => $discipline,
@@ -123,7 +128,8 @@ function manual_brs_failing_entries_for_student(
         }
 
         $paPoints = $sem['pa_points'] ?? null;
-        if ($paPoints !== null && (float) $paPoints < 60) {
+        $paFailThreshold = function_exists('brs_pass_threshold') ? brs_pass_threshold() : 60.0;
+        if ($paPoints !== null && (float) $paPoints < $paFailThreshold) {
             $entries[] = [
                 'discipline' => $discipline,
                 'section' => 'ПА',
@@ -236,18 +242,20 @@ function manual_brs_build_gradebook_student_lists(
 
     foreach ($students as $student) {
         $studentId = (int) $student['id'];
-        if (!gradebook_student_is_fully_graded($studentId, $subjects, $grades, $igoIds)) {
-            continue;
-        }
         $studentGrades = $grades[$studentId] ?? [];
-        $hasTwo = false;
-        foreach ($studentGrades as $grade) {
-            if ((int) $grade === 2) {
-                $hasTwo = true;
-                break;
+        $twoSubjects = [];
+        foreach ($subjects as $subject) {
+            $itemId = (int) $subject['curriculum_item_id'];
+            if (!isset($studentGrades[$itemId])) {
+                continue;
             }
+            $grade = gradebook_countable_grade($studentGrades[$itemId], $subject);
+            if ($grade !== 2) {
+                continue;
+            }
+            $twoSubjects[] = (string) ($subject['subject_name'] ?? 'Дисциплина');
         }
-        if (!$hasTwo) {
+        if ($twoSubjects === []) {
             continue;
         }
 
@@ -258,8 +266,15 @@ function manual_brs_build_gradebook_student_lists(
             $studentId,
             $ctx
         );
+        // Если расшифровка пуста (расхождение расчёта), берём дисциплины с «2» из ведомости.
         if ($failing === []) {
-            continue;
+            foreach ($twoSubjects as $label) {
+                $failing[] = [
+                    'discipline' => $label,
+                    'section' => '',
+                    'label' => $label,
+                ];
+            }
         }
         $withTwos[] = [
             'student_id' => $studentId,
@@ -276,6 +291,165 @@ function manual_brs_build_gradebook_student_lists(
     $lists['with_twos'] = $withTwos;
 
     return $lists;
+}
+
+/**
+ * Статус группы для списка ведомостей: один batch, без двойного пересчёта.
+ *
+ * @return array{
+ *   complete: bool,
+ *   empty: bool,
+ *   filled: int,
+ *   expected: int,
+ *   students: int,
+ *   subjects: int,
+ *   source: string,
+ *   composite_gaps: array{sections: bool, pa: bool}
+ * }
+ */
+function manual_brs_group_list_status(
+    int $groupId,
+    string $academicYear,
+    string $semester
+): array {
+    require_once __DIR__ . '/data.php';
+    require_once __DIR__ . '/../../../includes/grading.php';
+    require_once __DIR__ . '/../../../includes/individual_schedule.php';
+    require_once __DIR__ . '/../../../includes/curriculum.php';
+
+    $students = get_students_by_group($groupId);
+    $subjects = get_group_curriculum_subjects($groupId, $academicYear, $semester);
+    $studentCount = count($students);
+    $subjectCount = count($subjects);
+    $gaps = ['sections' => false, 'pa' => false];
+
+    if ($studentCount === 0 || $subjectCount === 0) {
+        return [
+            'complete' => false,
+            'empty' => true,
+            'filled' => 0,
+            'expected' => 0,
+            'students' => $studentCount,
+            'subjects' => $subjectCount,
+            'source' => 'manual_brs',
+            'composite_gaps' => $gaps,
+        ];
+    }
+
+    $igoIds = get_group_individual_schedule_ids($groupId, $academicYear, $semester);
+    foreach ($subjects as $subject) {
+        $preId = (int) ($subject['curriculum_item_id'] ?? 0);
+        if ($preId > 0) {
+            manual_brs_transfer_parent_pa_to_parts($preId);
+        }
+    }
+    $batch = manual_brs_build_grade_batch_context($academicYear, $semester, $subjects);
+    $grades = [];
+    foreach ($subjects as $subject) {
+        $itemId = (int) ($subject['curriculum_item_id'] ?? 0);
+        if ($itemId <= 0) {
+            continue;
+        }
+        $isPass = curriculum_item_is_pass_mode($subject);
+        foreach ($students as $student) {
+            $studentId = (int) $student['id'];
+            $sem = manual_brs_resolve_from_batch($itemId, $studentId, $batch);
+            if ($sem['grade'] === null) {
+                continue;
+            }
+            $grade = gradebook_countable_grade(
+                $sem['grade'],
+                !empty($sem['is_pass']) || $isPass
+            );
+            if ($grade !== null) {
+                $grades[$studentId][$itemId] = $grade;
+            }
+        }
+    }
+    $counts = gradebook_count_filled_expected($students, $subjects, $grades, $igoIds);
+    $gaps = manual_brs_composite_gap_flags_from_batch($students, $subjects, $batch, $igoIds);
+
+    return [
+        'complete' => $counts['filled'] === $counts['expected'],
+        'empty' => false,
+        'filled' => $counts['filled'],
+        'expected' => $counts['expected'],
+        'students' => $studentCount,
+        'subjects' => $subjectCount,
+        'source' => 'manual_brs',
+        'composite_gaps' => $gaps,
+    ];
+}
+
+/**
+ * Пробелы разделов/ПА по уже собранному batch (без повторной загрузки).
+ *
+ * @param array<int, true> $igoIds
+ * @return array{sections: bool, pa: bool}
+ */
+function manual_brs_composite_gap_flags_from_batch(
+    array $students,
+    array $subjects,
+    array $batch,
+    array $igoIds = []
+): array {
+    require_once __DIR__ . '/data.php';
+    require_once __DIR__ . '/../../../includes/curriculum.php';
+
+    $flags = ['sections' => false, 'pa' => false];
+
+    foreach ($subjects as $subject) {
+        $itemId = (int) ($subject['curriculum_item_id'] ?? 0);
+        if ($itemId <= 0) {
+            continue;
+        }
+        $children = $batch['children'][$itemId] ?? [];
+        if ($children === []) {
+            continue;
+        }
+
+        foreach ($children as $child) {
+            $childId = (int) $child['id'];
+            $childHasPa = curriculum_item_has_attestation($child);
+            foreach ($students as $student) {
+                $studentId = (int) $student['id'];
+                if (isset($igoIds[$studentId])) {
+                    continue;
+                }
+                $points = $batch['calc'][$childId][$studentId]['points'] ?? null;
+                $childPa = $childHasPa ? ($batch['pa'][$childId][$studentId] ?? null) : null;
+                $childSem = manual_brs_semester_total(
+                    $points !== null ? (float) $points : null,
+                    null,
+                    $childPa
+                );
+                if ($childSem['grade'] === null) {
+                    $flags['sections'] = true;
+                    break 2;
+                }
+            }
+        }
+
+        $parentMeta = $batch['items'][$itemId] ?? $subject;
+        if (curriculum_item_has_attestation($parentMeta)) {
+            foreach ($students as $student) {
+                $studentId = (int) $student['id'];
+                if (isset($igoIds[$studentId])) {
+                    continue;
+                }
+                if (($batch['pa'][$itemId][$studentId] ?? null) === null) {
+                    $flags['pa'] = true;
+                    break;
+                }
+            }
+        }
+
+        if ($flags['sections'] && $flags['pa']) {
+            break;
+        }
+    }
+
+    return $flags;
 }
 
 /**

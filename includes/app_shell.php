@@ -165,7 +165,7 @@ function build_app_shell(string $role, string $tab, string $appBase, int $curato
                         [
                             'tab' => 'mindmap',
                             'href' => $base . 'mindmap.php',
-                            'icon' => 'activities',
+                            'icon' => 'mindmap',
                             'label' => 'Ментальные карты',
                             'external' => true,
                         ],
@@ -191,7 +191,7 @@ function build_app_shell(string $role, string $tab, string $appBase, int $curato
                         ['tab' => 'absence_rating', 'href' => $base . 'absence_rating.php', 'icon' => 'rating', 'label' => 'Рейтинг по пропускам'],
                         ['tab' => 'group_attendance', 'href' => $base . 'group_attendance.php', 'icon' => 'attendance', 'label' => 'Пропуски'],
                         ['tab' => 'daily_attendance', 'href' => $base . 'daily_attendance.php', 'icon' => 'attendance', 'label' => 'Пропуски по дням'],
-                        ['tab' => 'weekday_attendance', 'href' => $base . 'weekday_attendance.php', 'icon' => 'attendance', 'label' => 'По дням недели'],
+                        ['tab' => 'weekday_attendance', 'href' => $base . 'weekday_attendance.php', 'icon' => 'attendance', 'label' => 'Поиск пропусков'],
                     ],
                 ],
                 [

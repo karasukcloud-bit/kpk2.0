@@ -96,9 +96,10 @@ require __DIR__ . '/../includes/header.php';
                             $studentId = (int) $student['id'];
                             $itemId = (int) $subject['curriculum_item_id'];
                             $value = $grades[$studentId][$itemId] ?? null;
+                            $cellPass = curriculum_item_is_pass_mode($subject);
                             ?>
                             <td class="gradebook-table__cell gradebook-table__grade-cell">
-                                <?= $value !== null ? e((string) $value) : '—' ?>
+                                <?= $value !== null ? e(format_gradebook_cell_grade($value, $cellPass)) : '—' ?>
                             </td>
                             <?php endforeach; ?>
                         </tr>

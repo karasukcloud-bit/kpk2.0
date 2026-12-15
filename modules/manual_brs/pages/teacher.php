@@ -195,9 +195,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                     }
                 } else {
                     $paPoints = null;
-                    // ПА только у самостоятельной дисциплины / родителя, не у раздела.
                     $paPosted = array_key_exists('pa_points', $_POST) || array_key_exists('pa_grade', $_POST);
-                    if (!$isJournalPartPost && $paPosted) {
+                    $allowPaPost = $assignment !== null && curriculum_item_has_attestation($assignment);
+                    if ($allowPaPost && $paPosted) {
                         $paRaw = $_POST['pa_points'] ?? $_POST['pa_grade'] ?? '';
                         $paResult = manual_brs_save_attestation(
                             $academicYear,
@@ -234,7 +234,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                             $studentId
                         );
                         if (($sem['display'] ?? '') === '' && $periodPoints !== null) {
-                            $sem = manual_brs_semester_total($periodPoints, null, $paPoints);
+                            $sem = manual_brs_semester_total(
+                                $periodPoints,
+                                null,
+                                $paPoints,
+                                null,
+                                manual_brs_item_is_pass($itemId, $assignment)
+                            );
                         }
                         if ($isAjaxPost) {
                             $quickForStatus = $result['stage1_quick_grade'] ?? null;
@@ -293,7 +299,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                     $periodPoints = isset($result['calc']['points'])
                         ? (float) $result['calc']['points']
                         : null;
-                    $sem = manual_brs_semester_total($periodPoints, null, $paPoints);
+                    $sem = manual_brs_semester_total(
+                        $periodPoints,
+                        null,
+                        $paPoints,
+                        null,
+                        manual_brs_item_is_pass($itemId, $assignment)
+                    );
                     if ($isAjaxPost) {
                         $quickGrade = $result['grade'] ?? null;
                         $stageStatus = manual_brs_stages_status_from_calc(
@@ -395,6 +407,31 @@ $isAttestationOnly = $assignment !== null
     && (($assignment['journal_mode'] ?? '') === 'attestation_only');
 $isJournalPart = $assignment !== null
     && (int) ($assignment['parent_item_id'] ?? 0) > 0;
+$showPa = $assignment !== null && curriculum_item_has_attestation($assignment);
+
+if ($assignment !== null) {
+    $transferParentId = $isJournalPart
+        ? (int) ($assignment['parent_item_id'] ?? 0)
+        : $itemId;
+    if ($transferParentId > 0) {
+        curriculum_transfer_manual_brs_pa_if_needed($transferParentId);
+    }
+}
+
+// Родитель без ПА: карточка «ПА / итог» скрыта — не открываем экран родителя.
+if (
+    $assignment !== null
+    && $isAttestationOnly
+    && !$showPa
+    && !$isAjaxPost
+) {
+    header('Location: ' . $url([
+        'group_id' => $groupId,
+        'parent_id' => $itemId,
+        'period' => $period,
+    ]));
+    exit;
+}
 
 if ($assignment !== null && $sheet !== null) {
     $students = get_students_by_group($groupId);
@@ -499,12 +536,18 @@ require __DIR__ . '/../../../includes/header.php';
                     Составная дисциплина: баллы БРС — в разделах; здесь выставляется только ПА (баллы 0–100).
                     Итог = агрегация разделов (любая 2 → 2) и ПА; при ПА &lt; 60 — итог 2.
                 </p>
-            <?php elseif ($isJournalPart): ?>
+            <?php elseif ($isJournalPart && !$showPa): ?>
                 <p class="text-muted">
                     Раздел составной дисциплины. ПА выставляется по родителю
                     <?php if (!empty($assignment['parent_subject_name'])): ?>
                         «<?= e((string) $assignment['parent_subject_name']) ?>»
-                    <?php endif; ?>.
+                    <?php endif; ?>
+                    (либо задайте форму ПА разделу в учебном плане).
+                </p>
+            <?php elseif ($isJournalPart && $showPa): ?>
+                <p class="text-muted">
+                    Раздел с собственной промежуточной аттестацией
+                    (<?= e(curriculum_attestation_form_label((string) ($assignment['attestation_form'] ?? ''))) ?>).
                 </p>
             <?php endif; ?>
 
@@ -548,8 +591,8 @@ require __DIR__ . '/../../../includes/header.php';
                                 <th title="1 период: контрольная неделя">1 период</th>
                                 <th title="2 период: вторая половина семестра">2 период</th>
                                 <?php endif; ?>
-                                <?php if (!$isJournalPart): ?>
-                                <th title="Баллы промежуточной аттестации 0–100. При &lt; 60 итог семестра — 2">ПА</th>
+                                <?php if ($showPa): ?>
+                                <th title="Баллы промежуточной аттестации 0–100. Ниже порога «3» шкалы БРС — итог 2">ПА</th>
                                 <?php endif; ?>
                                 <th>Итог семестра</th>
                             </tr>
@@ -625,7 +668,7 @@ require __DIR__ . '/../../../includes/header.php';
                                         data-manual-brs-stage2-cell
                                     ><?= e($s2Text) ?></td>
                                     <?php endif; ?>
-                                    <?php if (!$isJournalPart): ?>
+                                    <?php if ($showPa): ?>
                                     <td class="manual-brs-pa-cell" onclick="event.stopPropagation();">
                                         <input
                                             type="number"
@@ -639,7 +682,7 @@ require __DIR__ . '/../../../includes/header.php';
                                             placeholder="—"
                                             value="<?= $row['pa_points'] !== null ? e(manual_brs_format_number((float) $row['pa_points'], 1)) : '' ?>"
                                             aria-label="Промежуточная аттестация, баллы 0–100"
-                                            title="Баллы ПА 0–100. При &lt; 60 итог семестра — 2"
+                                            title="Баллы ПА 0–100. Ниже порога «3» шкалы БРС — итог семестра 2"
                                         >
                                     </td>
                                     <?php endif; ?>
@@ -752,7 +795,7 @@ require __DIR__ . '/../../../includes/header.php';
                                            value="0" data-manual-brs-stage="2" data-manual-brs-field="activity">
                                 </div>
                             </div>
-                            <?php if (!$isJournalPart): ?>
+                            <?php if ($showPa): ?>
                             <div class="form__group">
                                 <label for="mbrs_pa">Промежуточная аттестация (ПА), баллы</label>
                                 <input
@@ -766,7 +809,7 @@ require __DIR__ . '/../../../includes/header.php';
                                     placeholder="0–100"
                                     data-manual-brs-pa-modal
                                 >
-                                <p class="form__hint">Итог семестра = среднее баллов семестра и ПА. Если ПА &lt; 60 — итог 2.</p>
+                                <p class="form__hint">Итог семестра = среднее баллов семестра и ПА. Ниже порога «3» шкалы БРС — итог 2.</p>
                             </div>
                             <?php endif; ?>
                         </section>
@@ -821,15 +864,17 @@ require __DIR__ . '/../../../includes/header.php';
             <div class="panel__header panel__header--compact">
                 <div>
                     <h2><?= e($selectedParent['subject_name']) ?></h2>
+                    <?php $parentShowsPa = curriculum_item_has_attestation($selectedParent); ?>
                     <p class="text-muted">
                         Группа <?= e($selectedGroup['group_number']) ?>
-                        · выберите раздел или ПА · <?= e($periodMeta['label']) ?>
+                        · <?= $parentShowsPa ? 'выберите раздел или ПА' : 'выберите раздел' ?>
+                        · <?= e($periodMeta['label']) ?>
                     </p>
                 </div>
                 <a href="<?= e($url(['group_id' => $groupId, 'period' => $period])) ?>" class="btn btn--ghost btn--sm">← К предметам</a>
             </div>
             <div class="journal-choice-grid">
-                <?php if (empty($selectedParent['virtual_parent'])): ?>
+                <?php if (empty($selectedParent['virtual_parent']) && $parentShowsPa): ?>
                 <a
                     class="journal-choice"
                     href="<?= e($url([

@@ -49,7 +49,8 @@ function build_student_analytics(array $student): array
             [['id' => $studentId]],
             $lessons,
             [$studentId => $grades],
-            $gradingConfig
+            $gradingConfig,
+            curriculum_item_is_pass_mode($subject)
         );
         $total = $totals[$studentId] ?? ['display' => '', 'average' => null];
 

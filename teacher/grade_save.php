@@ -6,6 +6,8 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/students.php';
 require_once __DIR__ . '/../includes/journal.php';
 require_once __DIR__ . '/../includes/gradebook.php';
+require_once __DIR__ . '/../includes/curriculum.php';
+require_once __DIR__ . '/../includes/grading.php';
 
 require_teacher_panel();
 
@@ -61,7 +63,9 @@ if (curriculum_item_has_children($itemId, $compositeSemester)) {
 } else {
     $lessons = get_journal_lessons($itemId);
     $grades = get_journal_grades($itemId);
-    $totals = build_journal_totals($students, $lessons, $grades);
+    $item = get_curriculum_item_by_id($itemId);
+    $isPass = $item !== null && curriculum_item_is_pass_mode($item);
+    $totals = build_journal_totals($students, $lessons, $grades, null, $isPass);
 }
 
 echo json_encode([

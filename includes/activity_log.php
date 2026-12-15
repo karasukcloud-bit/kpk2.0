@@ -59,6 +59,7 @@ function activity_log_action_options(): array
         'attendance.day_save' => 'Отметка пропусков (журнал куратора)',
         'attendance.day_delete' => 'Удаление записи пропусков',
         'testoria.open' => 'Переход в Тесторию',
+        'mindmap.open' => 'Переход в ментальные карты',
         'manual_brs.entry_save' => 'Изменение оценки в ручном БРС',
         'manual_brs.pa_save' => 'Изменение ПА в ручном БРС',
         'manual_brs.kn_quick_save' => 'Изменение оценки КН (быстрый ввод) в ручном БРС',
@@ -544,6 +545,20 @@ function activity_log_testoria_open(array $user): void
         null,
         [
             'module' => 'Тестория',
+            'extra' => 'SSO-переход',
+        ]
+    );
+}
+
+function activity_log_mindmap_open(array $user): void
+{
+    log_activity(
+        'mindmap.open',
+        'mindmap',
+        (int) ($user['id'] ?? 0) ?: null,
+        null,
+        [
+            'module' => 'Ментальные карты',
             'extra' => 'SSO-переход',
         ]
     );

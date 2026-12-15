@@ -198,7 +198,11 @@ function build_parent_student_report(
     $hasTwos = false;
     foreach ($subjectsRows as $row) {
         $itemId = (int) $row['curriculum_item_id'];
-        $grade = isset($studentGrades[$itemId]) ? (int) $studentGrades[$itemId] : null;
+        $grade = isset($studentGrades[$itemId])
+            ? (function_exists('gradebook_countable_grade')
+                ? gradebook_countable_grade($studentGrades[$itemId], $row)
+                : (int) $studentGrades[$itemId])
+            : null;
         if ($grade !== null) {
             $values[] = $grade;
             if ($grade === 2) {

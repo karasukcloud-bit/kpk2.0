@@ -168,7 +168,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null) {
 $students = $assignment ? get_students_by_group((int) $assignment['group_id']) : [];
 $lessons = $assignment ? get_journal_lessons($itemId) : [];
 $grades = $assignment ? get_journal_grades($itemId) : [];
-$totals = $assignment ? build_journal_totals($students, $lessons, $grades) : [];
+$journalIsPass = $assignment ? curriculum_item_is_pass_mode($assignment) : false;
+$totals = $assignment ? build_journal_totals($students, $lessons, $grades, null, $journalIsPass) : [];
 $ktpProgress = $assignment ? get_ktp_topics_with_progress($itemId) : [];
 $journalItem = $itemId > 0 ? get_curriculum_item_by_id($itemId) : null;
 $isProfessionality = curriculum_item_is_professionality($journalItem);
@@ -181,7 +182,19 @@ $isAttestationOnly = $journalMode === 'attestation_only';
 $isJournalPart = (int) ($assignment['parent_item_id'] ?? 0) > 0;
 $compositeJournal = null;
 $paLesson = null;
-if ($isAttestationOnly && $assignment !== null) {
+$showPa = $assignment !== null && curriculum_item_has_attestation($assignment);
+if (
+    $assignment !== null
+    && $isAttestationOnly
+    && !$showPa
+) {
+    header('Location: ' . $journalUrl([
+        'group_id' => $groupId,
+        'parent_id' => $itemId,
+    ]));
+    exit;
+}
+if ($isAttestationOnly && $assignment !== null && $showPa) {
     $activeTab = 'journal';
     $paLesson = ensure_composite_parent_pa_lesson($itemId);
     $lessons = $paLesson !== null ? [$paLesson] : [];
@@ -729,11 +742,13 @@ require __DIR__ . '/../includes/header.php';
                         class="btn btn--ghost btn--sm"
                     >← К предметам</a>
                 </div>
+                <?php $parentShowsPa = curriculum_item_has_attestation($selectedParent); ?>
                 <p class="text-muted">
-                    Группа <?= e($selectedGroup['group_number']) ?> · выберите раздел или ПА
+                    Группа <?= e($selectedGroup['group_number']) ?>
+                    · <?= $parentShowsPa ? 'выберите раздел или ПА' : 'выберите раздел' ?>
                 </p>
                 <div class="journal-choice-grid">
-                    <?php if (empty($selectedParent['virtual_parent'])): ?>
+                    <?php if (empty($selectedParent['virtual_parent']) && $parentShowsPa): ?>
                     <a
                         href="<?= e($journalUrl([
                             'group_id' => $groupId,

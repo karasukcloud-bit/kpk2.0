@@ -23,6 +23,7 @@ function get_journal_assignments_for_user(
     $typeCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'item_type'")->fetch();
 
     $parentCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'parent_item_id'")->fetch();
+    $gradingModeCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'grading_mode'")->fetch();
 
     $sql = 'SELECT ci.id AS curriculum_item_id, ci.semester, ci.teacher_id,
                    sub.name AS subject_name,
@@ -35,6 +36,13 @@ function get_journal_assignments_for_user(
     }
     if ($parentCol) {
         $sql .= ', ci.parent_item_id, parent_sub.name AS parent_subject_name';
+    }
+    if ($gradingModeCol) {
+        $sql .= ', ci.grading_mode';
+    }
+    $attestationFormCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'attestation_form'")->fetch();
+    if ($attestationFormCol) {
+        $sql .= ', ci.attestation_form';
     }
     $sql .= ' FROM curriculum_items ci
             INNER JOIN subjects sub ON sub.id = ci.subject_id
@@ -100,10 +108,15 @@ function get_journal_mdk_assignments(string $academicYear, ?string $semester = n
 
     $parentCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'parent_item_id'")->fetch();
     $parentSelect = $parentCol ? ', ci.parent_item_id' : '';
+    $gradingModeCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'grading_mode'")->fetch();
+    $gradingSelect = $gradingModeCol ? ', ci.grading_mode' : '';
+    $attestationFormCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'attestation_form'")->fetch();
+    $attestationSelect = $attestationFormCol ? ', ci.attestation_form' : '';
 
     $stmt = db()->prepare(
         'SELECT ci.id AS curriculum_item_id, ci.semester, ci.teacher_id,
-                ci.item_type, ci.start_abs_semester, ci.end_abs_semester' . $parentSelect . ',
+                ci.item_type, ci.start_abs_semester, ci.end_abs_semester'
+                . $parentSelect . $gradingSelect . $attestationSelect . ',
                 sub.name AS subject_name,
                 g.id AS group_id, g.number AS group_number' . $courseSelect . ',
                 sp.name AS specialty_name,
@@ -161,9 +174,15 @@ function get_journal_practice_assignments(string $academicYear, ?string $semeste
         $moduleSelect = ', cm.number AS module_number, ci.practice_kind, ci.component_index';
     }
 
+    $gradingModeCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'grading_mode'")->fetch();
+    $gradingSelect = $gradingModeCol ? ', ci.grading_mode' : '';
+    $attestationFormCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'attestation_form'")->fetch();
+    $attestationSelect = $attestationFormCol ? ', ci.attestation_form' : '';
+
     $stmt = db()->prepare(
         'SELECT ci.id AS curriculum_item_id, ci.semester, ci.teacher_id,
-                ci.item_type, ci.start_abs_semester, ci.end_abs_semester,
+                ci.item_type, ci.start_abs_semester, ci.end_abs_semester'
+                . $gradingSelect . $attestationSelect . ',
                 sub.name AS subject_name' . $moduleSelect . ',
                 g.id AS group_id, g.number AS group_number' . $courseSelect . ',
                 sp.name AS specialty_name,
@@ -683,10 +702,16 @@ function save_journal_lesson_data(
         ];
     }
     $itemMeta = get_curriculum_item_by_id($curriculumItemId);
-    if ($itemMeta !== null && (int) ($itemMeta['parent_item_id'] ?? 0) > 0 && $gradeType === 'attestation') {
+    if (
+        $itemMeta !== null
+        && $gradeType === 'attestation'
+        && !curriculum_item_has_attestation($itemMeta)
+    ) {
         return [
             'success' => false,
-            'error' => 'ПА выставляется по родительской дисциплине (МДК / БВС), а не по разделу.',
+            'error' => (int) ($itemMeta['parent_item_id'] ?? 0) > 0
+                ? 'У раздела ПА не предусмотрена (задайте форму ПА в учебном плане).'
+                : 'У этой дисциплины ПА не предусмотрена.',
         ];
     }
     $note = normalize_journal_lesson_note($note);

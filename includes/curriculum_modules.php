@@ -672,7 +672,8 @@ function update_curriculum_mdk(
     string $title,
     int $startAbs,
     int $endAbs,
-    ?int $teacherId = null
+    ?int $teacherId = null,
+    $attestationForm = null
 ): array {
     $item = get_curriculum_item_by_id($itemId);
     if ($item === null || (string) ($item['item_type'] ?? '') !== 'mdk') {
@@ -724,12 +725,34 @@ function update_curriculum_mdk(
     }
 
     $semester = semester_enum_from_abs_range($startAbs, $endAbs);
-    $stmt = db()->prepare(
-        'UPDATE curriculum_items
-         SET subject_id = ?, teacher_id = ?, start_abs_semester = ?, end_abs_semester = ?, semester = ?
-         WHERE id = ? AND item_type = \'mdk\''
-    );
-    $stmt->execute([$subjectId, $teacherId, $startAbs, $endAbs, $semester, $itemId]);
+    $attestationForm = normalize_curriculum_attestation_form($attestationForm);
+    $attCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'attestation_form'")->fetch();
+    if ($attCol) {
+        $stmt = db()->prepare(
+            'UPDATE curriculum_items
+             SET subject_id = ?, teacher_id = ?, start_abs_semester = ?, end_abs_semester = ?,
+                 semester = ?, attestation_form = ?
+             WHERE id = ? AND item_type = \'mdk\''
+        );
+        $stmt->execute([
+            $subjectId,
+            $teacherId,
+            $startAbs,
+            $endAbs,
+            $semester,
+            $attestationForm,
+            $itemId,
+        ]);
+    } else {
+        $stmt = db()->prepare(
+            'UPDATE curriculum_items
+             SET subject_id = ?, teacher_id = ?, start_abs_semester = ?, end_abs_semester = ?, semester = ?
+             WHERE id = ? AND item_type = \'mdk\''
+        );
+        $stmt->execute([$subjectId, $teacherId, $startAbs, $endAbs, $semester, $itemId]);
+    }
+
+    curriculum_transfer_manual_brs_pa_if_needed($itemId);
 
     return ['success' => true];
 }
@@ -846,11 +869,19 @@ function get_group_mdk_for_period(int $groupId, int $course, ?string $semester =
         return [];
     }
 
+    $gradingModeCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'grading_mode'")->fetch();
+    $gradingSelect = $gradingModeCol ? ', ci.grading_mode' : '';
+    $parentCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'parent_item_id'")->fetch();
+    $parentSelect = $parentCol ? ', ci.parent_item_id' : '';
+    $attCol = db()->query("SHOW COLUMNS FROM curriculum_items LIKE 'attestation_form'")->fetch();
+    $attSelect = $attCol ? ', ci.attestation_form' : '';
+
     $stmt = db()->prepare(
         'SELECT ci.id AS curriculum_item_id, ci.id, ci.curriculum_plan_id, ci.subject_id,
                 ci.semester, ci.teacher_id, ci.sort_order,
                 ci.item_type, ci.module_id, ci.start_abs_semester, ci.end_abs_semester,
-                ci.component_index, sub.name AS subject_name,
+                ci.component_index' . $gradingSelect . $parentSelect . $attSelect . ',
+                sub.name AS subject_name,
                 g.id AS group_id, g.number AS group_number,
                 cp.academic_year, u.full_name AS teacher_name
          FROM curriculum_items ci
