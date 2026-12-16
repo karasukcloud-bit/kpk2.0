@@ -98,8 +98,11 @@ function curator_monthly_report_auto_metrics(int $groupId, array $students, stri
             $ids[(int) $student['id']] = true;
         }
         $debtorIds = [];
-        foreach (get_all_academic_debts() as $debt) {
-            $sid = (int) ($debt['student_id'] ?? 0);
+        foreach (get_academic_debts_for_students(array_keys($ids)) as $debt) {
+            $sid = (int) ($debt['live_student_id'] ?? $debt['student_id'] ?? 0);
+            if (!isset($ids[$sid])) {
+                $sid = (int) ($debt['student_id'] ?? 0);
+            }
             if (isset($ids[$sid])) {
                 $debtorIds[$sid] = true;
             }

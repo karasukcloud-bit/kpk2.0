@@ -25,13 +25,8 @@ $source = resolve_grades_source(isset($_GET['source']) ? (string) $_GET['source'
 $studentId = isset($_GET['student_id']) ? (int) $_GET['student_id'] : 0;
 $selectedStudent = null;
 $report = null;
-$reportContext = null;
 $publicUrl = '';
 $linkShareText = '';
-
-if ($group !== null) {
-    $reportContext = parent_report_group_context($groupId, $year, $semester, $source);
-}
 
 if ($group !== null && $studentId > 0) {
     foreach ($students as $row) {
@@ -44,13 +39,13 @@ if ($group !== null && $studentId > 0) {
         $error = $error ?: 'Студент не найден в этой группе.';
         $studentId = 0;
     } else {
+        // Тяжёлый контекст (оценки, посещаемость, долги) — только для выбранного студента.
         $report = build_parent_student_report(
             $selectedStudent,
             $group,
             $year,
             $semester,
-            $source,
-            $reportContext
+            $source
         );
         $token = parent_report_create_token(
             (int) $selectedStudent['id'],
@@ -188,29 +183,10 @@ $listQuery = static function (array $extra = []) use ($groupId, $source): string
                                 <th class="table__num-col">№</th>
                                 <th>ФИО</th>
                                 <th class="table__actions-col">Отчёт</th>
-                                <th class="table__share-col">MAX</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php foreach ($students as $index => $student): ?>
-                            <?php
-                            $rowReport = build_parent_student_report(
-                                $student,
-                                $group,
-                                $year,
-                                $semester,
-                                $source,
-                                $reportContext
-                            );
-                            $rowToken = parent_report_create_token(
-                                (int) $student['id'],
-                                $year,
-                                $semester,
-                                $source
-                            );
-                            $rowUrl = parent_report_public_url($rowToken);
-                            $rowLinkText = format_parent_student_report_link_text($rowReport, $rowUrl);
-                            ?>
                             <tr>
                                 <td><?= $index + 1 ?></td>
                                 <td><?= e((string) $student['full_name']) ?></td>
@@ -220,30 +196,13 @@ $listQuery = static function (array $extra = []) use ($groupId, $source): string
                                         class="btn btn--primary btn--sm"
                                     >Открыть</a>
                                 </td>
-                                <td class="table__share-col parent-report-max-cell">
-                                    <button
-                                        type="button"
-                                        class="btn btn--ghost btn--sm"
-                                        data-share-max
-                                        data-share-text="<?= e(rawurlencode($rowReport['text'])) ?>"
-                                        title="Отправить полный текст отчёта в MAX"
-                                    >Текст</button>
-                                    <button
-                                        type="button"
-                                        class="btn btn--ghost btn--sm"
-                                        data-share-max
-                                        data-share-text="<?= e(rawurlencode($rowLinkText)) ?>"
-                                        title="Отправить ссылку на отчёт в MAX"
-                                    >Ссылка</button>
-                                </td>
                             </tr>
                             <?php endforeach; ?>
                         </tbody>
                     </table>
                 </div>
                 <p class="text-muted table-hint">
-                    «Текст» — полный отчёт в сообщении MAX.
-                    «Ссылка» — короткое сообщение со ссылкой, которую родитель откроет без входа в систему.
+                    Откройте отчёт студента — там текст, ссылка для родителей и отправка в MAX.
                 </p>
             <?php endif; ?>
         </section>

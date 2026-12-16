@@ -107,18 +107,29 @@ function parent_report_filter_past_debts(
  *   debts_by_student: array<int, list>
  * }
  */
+/**
+ * @param list<int>|null $onlyStudentIds если задано — санкции/долги только по ним
+ */
 function parent_report_group_context(
     int $groupId,
     string $academicYear,
     string $semester,
-    string $source = 'journal'
+    string $source = 'journal',
+    ?array $onlyStudentIds = null
 ): array {
     $source = parent_report_grade_source($source);
     $org = get_organization();
     $students = get_students_by_group($groupId);
     $studentIds = array_map(static fn (array $s): int => (int) $s['id'], $students);
+    if ($onlyStudentIds !== null) {
+        $only = array_fill_keys(array_map('intval', $onlyStudentIds), true);
+        $studentIds = array_values(array_filter(
+            $studentIds,
+            static fn (int $id): bool => isset($only[$id])
+        ));
+    }
 
-    $sanctionsMap = get_students_sanctions_map($studentIds);
+    $sanctionsMap = $studentIds !== [] ? get_students_sanctions_map($studentIds) : [];
     $sanctionsByStudent = [];
     foreach ($sanctionsMap as $sid => $rows) {
         $sanctionsByStudent[(int) $sid] = parent_report_filter_sanctions_for_period(
@@ -129,7 +140,7 @@ function parent_report_group_context(
     }
 
     $debtsByStudent = [];
-    foreach (get_all_glaz_debts() as $debt) {
+    foreach (get_glaz_debts_for_students($studentIds) as $debt) {
         $sid = (int) ($debt['live_student_id'] ?? $debt['student_id'] ?? 0);
         if ($sid < 1 || !in_array($sid, $studentIds, true)) {
             $sid = (int) ($debt['student_id'] ?? 0);
@@ -187,9 +198,15 @@ function build_parent_student_report(
     ?array $context = null
 ): array {
     $groupId = (int) $group['id'];
-    $context = $context ?? parent_report_group_context($groupId, $academicYear, $semester, $source);
-    $source = (string) $context['source'];
     $studentId = (int) $student['id'];
+    $context = $context ?? parent_report_group_context(
+        $groupId,
+        $academicYear,
+        $semester,
+        $source,
+        [$studentId]
+    );
+    $source = (string) $context['source'];
     $subjectsRows = $context['subjects_rows'];
     $studentGrades = $context['grades_map'][$studentId] ?? [];
 
@@ -234,7 +251,7 @@ function build_parent_student_report(
     $debts = $context['debts_by_student'][$studentId] ?? null;
     if ($debts === null) {
         $debts = parent_report_filter_past_debts(
-            get_all_glaz_debts(),
+            get_glaz_debts_for_students([$studentId]),
             $studentId,
             $academicYear,
             $semester

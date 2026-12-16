@@ -374,6 +374,102 @@ function get_all_academic_debts(): array
 }
 
 /**
+ * Лёгкие академические задолженности только по указанным студентам (без разбора составных).
+ * Для отчётов куратора / родителей — не тянет весь архив колледжа.
+ *
+ * @param list<int> $studentIds
+ * @return list<array<string, mixed>>
+ */
+function get_academic_debts_for_students(array $studentIds): array
+{
+    $studentIds = array_values(array_unique(array_filter(
+        array_map('intval', $studentIds),
+        static fn (int $id): bool => $id > 0
+    )));
+    if ($studentIds === []) {
+        return [];
+    }
+
+    $excluded = get_student_ids_excluded_from_glaz();
+    $placeholders = implode(',', array_fill(0, count($studentIds), '?'));
+    $stmt = db()->prepare(
+        "SELECT g.student_id, g.curriculum_item_id,
+                g.group_id AS debt_group_id,
+                st.group_id AS current_group_id,
+                ap.academic_year, ap.semester, ap.archived_at,
+                COALESCE(st.full_name, ags.full_name) AS student_name,
+                cur_g.number AS current_group_number,
+                agg.group_number AS debt_group_number,
+                agsub.subject_name
+         FROM archive_gradebook_grades g
+         INNER JOIN archive_periods ap
+            ON ap.id = g.archive_id AND ap.archive_type = 'gradebook'
+         INNER JOIN archive_gradebook_students ags
+            ON ags.archive_id = g.archive_id
+           AND ags.group_id = g.group_id
+           AND ags.student_id = g.student_id
+         INNER JOIN archive_gradebook_groups agg
+            ON agg.archive_id = g.archive_id AND agg.group_id = g.group_id
+         INNER JOIN archive_gradebook_subjects agsub
+            ON agsub.archive_id = g.archive_id
+           AND agsub.group_id = g.group_id
+           AND agsub.curriculum_item_id = g.curriculum_item_id
+         LEFT JOIN students st
+            ON st.id = g.student_id AND st.removed_at IS NULL
+         LEFT JOIN study_groups cur_g
+            ON cur_g.id = st.group_id
+         WHERE g.grade = 2 AND g.student_id IN ($placeholders)"
+    );
+    $stmt->execute($studentIds);
+
+    $debts = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $studentId = (int) $row['student_id'];
+        if (isset($excluded[$studentId])) {
+            continue;
+        }
+        $itemId = (int) $row['curriculum_item_id'];
+        $year = (string) $row['academic_year'];
+        $semester = (string) $row['semester'];
+        $archiveName = (string) ($row['student_name'] ?? '');
+        $live = glaz_resolve_live_student($studentId, $archiveName);
+        $liveStudentId = $live['id'] ?? $studentId;
+        if (isset($excluded[$liveStudentId])) {
+            continue;
+        }
+        $display = glaz_resolve_display_group(
+            (int) $row['debt_group_id'],
+            (string) ($row['debt_group_number'] ?? ''),
+            $live['group_id'] ?? null,
+            (string) ($live['group_number'] ?? '')
+        );
+        $debts[] = [
+            'student_id' => $studentId,
+            'live_student_id' => $liveStudentId,
+            'curriculum_item_id' => $itemId,
+            'group_id' => $display['group_id'],
+            'group_number' => $display['group_number'],
+            'debt_group_number' => $display['debt_group_number'],
+            'debt_group_differs' => $display['debt_group_differs'],
+            'has_current_group' => $display['has_current_group'],
+            'student_name' => (string) ($live['full_name'] ?? $archiveName),
+            'subject_name' => (string) $row['subject_name'],
+            'academic_year' => $year,
+            'semester' => $semester,
+            'period_label' => glaz_period_label($year, $semester),
+            'source' => 'journal',
+            'source_label' => glaz_source_label('journal'),
+            'debt_key' => glaz_debt_key($studentId, $itemId, $year, $semester, 'journal'),
+            'archived_at' => $row['archived_at'] !== null ? (string) $row['archived_at'] : null,
+            'cause_detail' => '',
+            'suggested_commission_ids' => [],
+        ];
+    }
+
+    return $debts;
+}
+
+/**
  * Объединённые задолженности ГЛАЗ: архив журнала + ручное БРС (если модуль активен).
  *
  * @return list<array<string, mixed>>
@@ -390,6 +486,37 @@ function get_all_glaz_debts(): array
         }
         glaz_sort_debts($debts);
     }
+
+    return $debts;
+}
+
+/**
+ * ГЛАЗ-долги только по списку студентов (лёгкий путь для панели куратора).
+ *
+ * @param list<int> $studentIds
+ * @return list<array<string, mixed>>
+ */
+function get_glaz_debts_for_students(array $studentIds): array
+{
+    $debts = get_academic_debts_for_students($studentIds);
+    $idSet = array_fill_keys(array_map('intval', $studentIds), true);
+
+    if (is_manual_brs_gradebook_active()) {
+        require_once __DIR__ . '/../modules/manual_brs/bootstrap.php';
+        require_once __DIR__ . '/../modules/manual_brs/includes/glaz.php';
+        foreach (get_all_manual_brs_academic_debts() as $debt) {
+            $sid = (int) ($debt['live_student_id'] ?? $debt['student_id'] ?? 0);
+            if ($sid > 0 && isset($idSet[$sid])) {
+                $debts[] = $debt;
+                continue;
+            }
+            $sid = (int) ($debt['student_id'] ?? 0);
+            if ($sid > 0 && isset($idSet[$sid])) {
+                $debts[] = $debt;
+            }
+        }
+    }
+    glaz_sort_debts($debts);
 
     return $debts;
 }

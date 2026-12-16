@@ -349,8 +349,11 @@ function build_group_report_academic(array $students, ?int $groupId): array
 
     $debtors = [];
     $debtsFlat = [];
-    foreach (get_all_academic_debts() as $debt) {
-        $studentId = (int) $debt['student_id'];
+    foreach (get_academic_debts_for_students(array_keys($studentIds)) as $debt) {
+        $studentId = (int) ($debt['live_student_id'] ?? $debt['student_id'] ?? 0);
+        if (!isset($studentIds[$studentId])) {
+            $studentId = (int) ($debt['student_id'] ?? 0);
+        }
         if (!isset($studentIds[$studentId])) {
             continue;
         }
