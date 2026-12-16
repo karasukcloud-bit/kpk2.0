@@ -7,6 +7,7 @@ require_once __DIR__ . '/../includes/students.php';
 require_once __DIR__ . '/../includes/journal.php';
 require_once __DIR__ . '/../includes/gradebook.php';
 require_once __DIR__ . '/../includes/curriculum.php';
+require_once __DIR__ . '/../includes/curriculum_subgroups.php';
 require_once __DIR__ . '/../includes/grading.php';
 
 require_teacher_panel();
@@ -31,6 +32,20 @@ $mark = (string) ($_POST['mark'] ?? '');
 $activity = isset($_POST['activity']) && (string) $_POST['activity'] === '1';
 $late = isset($_POST['late']) && (string) $_POST['late'] === '1';
 
+$lessonForCheck = get_journal_lesson_by_id($lessonId);
+$teacherId = (int) (current_user()['id'] ?? 0);
+if ($lessonForCheck !== null
+    && !curriculum_teacher_can_grade_student(
+        (int) ($lessonForCheck['curriculum_item_id'] ?? 0),
+        $teacherId,
+        $studentId
+    )
+) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'error' => 'Студент не из вашей подгруппы.']);
+    exit;
+}
+
 $result = save_journal_grade($lessonId, $studentId, $mark, $activity, $late);
 
 if (!$result['success']) {
@@ -42,6 +57,11 @@ if (!$result['success']) {
 $lesson = get_journal_lesson_by_id($lessonId);
 $itemId = (int) $lesson['curriculum_item_id'];
 $students = get_students_by_group((int) $lesson['group_id']);
+$itemMeta = get_curriculum_item_by_id($itemId);
+if ($itemMeta !== null) {
+    $rootId = curriculum_subgroup_root_item_id($itemMeta);
+    $students = filter_students_for_curriculum_teacher($students, $rootId, $teacherId);
+}
 require_once __DIR__ . '/../includes/curriculum_composites.php';
 
 $activeSemester = (string) (get_active_gradebook_period()['semester'] ?? '');

@@ -241,6 +241,9 @@ function get_teacher_assigned_subjects(int $teacherId, ?string $academicYear = n
     if ($teacher2Col) {
         $sql .= ', ci.teacher2_id';
     }
+    require_once __DIR__ . '/curriculum_subgroups.php';
+    ensure_curriculum_subgroups_schema();
+    $hasSubgroups = curriculum_subgroups_enabled();
     $sql .= ' FROM curriculum_items ci
          INNER JOIN subjects sub ON sub.id = ci.subject_id
          INNER JOIN curriculum_plans cp ON cp.id = ci.curriculum_plan_id
@@ -248,14 +251,23 @@ function get_teacher_assigned_subjects(int $teacherId, ?string $academicYear = n
          INNER JOIN specialties sp ON sp.id = g.specialty_id
          WHERE cp.academic_year = ? AND (ci.teacher_id = ?'
          . ($teacher2Col ? ' OR ci.teacher2_id = ?' : '')
+         . ($hasSubgroups
+            ? ' OR EXISTS (
+                SELECT 1 FROM curriculum_subgroups sg
+                WHERE sg.curriculum_item_id = ci.id AND sg.teacher_id = ?
+              )'
+            : '')
          . ')
          ORDER BY g.number ASC, sub.name ASC, ci.semester ASC';
     $stmt = db()->prepare($sql);
-    $stmt->execute(
-        $teacher2Col
-            ? [$academicYear, $teacherId, $teacherId]
-            : [$academicYear, $teacherId]
-    );
+    $params = [$academicYear, $teacherId];
+    if ($teacher2Col) {
+        $params[] = $teacherId;
+    }
+    if ($hasSubgroups) {
+        $params[] = $teacherId;
+    }
+    $stmt->execute($params);
     $rows = $stmt->fetchAll();
     require_once __DIR__ . '/curriculum_composites.php';
 

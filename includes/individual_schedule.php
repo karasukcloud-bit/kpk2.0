@@ -320,6 +320,14 @@ function gradebook_count_filled_expected(
 ): array {
     $filled = 0;
     $expected = 0;
+    if (!function_exists('curriculum_item_has_subgroups')) {
+        $sgFile = __DIR__ . '/curriculum_subgroups.php';
+        if (is_file($sgFile)) {
+            require_once $sgFile;
+        }
+    }
+    /** @var array<int, array<int, true>|null> $assignedByItem */
+    $assignedByItem = [];
 
     foreach ($students as $student) {
         $studentId = (int) $student['id'];
@@ -332,6 +340,22 @@ function gradebook_count_filled_expected(
             $hasGrade = isset($grades[$studentId][$itemId]);
             if ($isIgo && !$hasGrade) {
                 continue;
+            }
+            if (function_exists('curriculum_item_has_subgroups')
+                && curriculum_item_has_subgroups($itemId)
+            ) {
+                if (!array_key_exists($itemId, $assignedByItem)) {
+                    $map = [];
+                    foreach (get_curriculum_subgroups($itemId) as $sg) {
+                        foreach (get_curriculum_subgroup_student_ids((int) $sg['id']) as $sid) {
+                            $map[$sid] = true;
+                        }
+                    }
+                    $assignedByItem[$itemId] = $map;
+                }
+                if (!$hasGrade && !isset($assignedByItem[$itemId][$studentId])) {
+                    continue;
+                }
             }
             $expected++;
             if ($hasGrade) {

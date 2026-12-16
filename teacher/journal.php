@@ -6,6 +6,7 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/students.php';
 require_once __DIR__ . '/../includes/journal.php';
 require_once __DIR__ . '/../includes/curriculum_composites.php';
+require_once __DIR__ . '/../includes/curriculum_subgroups.php';
 
 require_teacher_panel();
 
@@ -15,6 +16,7 @@ $year = $period['academic_year'];
 $semester = $period['semester'];
 $assignments = get_journal_assignments_for_user(null, $year, $semester);
 $groups = get_journal_groups($year, $semester);
+$teacherUserId = (int) ($user['id'] ?? 0);
 
 $groupId = isset($_GET['group_id']) ? (int) $_GET['group_id'] : 0;
 $itemId = isset($_GET['item_id']) ? (int) $_GET['item_id'] : 0;
@@ -166,6 +168,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null) {
 }
 
 $students = $assignment ? get_students_by_group((int) $assignment['group_id']) : [];
+$journalSubgroup = null;
+$journalSubgroupBlocked = false;
+if ($assignment !== null && $teacherUserId > 0) {
+    $rootId = curriculum_subgroup_root_item_id($assignment);
+    if (curriculum_item_has_subgroups($rootId)) {
+        $journalSubgroup = get_teacher_curriculum_subgroup($rootId, $teacherUserId);
+        if ($journalSubgroup === null) {
+            $journalSubgroupBlocked = true;
+            $students = [];
+        } else {
+            $students = filter_students_for_curriculum_teacher(
+                $students,
+                $rootId,
+                $teacherUserId
+            );
+        }
+    }
+}
 $lessons = $assignment ? get_journal_lessons($itemId) : [];
 $grades = $assignment ? get_journal_grades($itemId) : [];
 $journalIsPass = $assignment ? curriculum_item_is_pass_mode($assignment, $semester) : false;
@@ -299,6 +319,20 @@ require __DIR__ . '/../includes/header.php';
                         <?php if (!empty($assignment['parent_subject_name'])): ?>
                             «<?= e((string) $assignment['parent_subject_name']) ?>»
                         <?php endif; ?>.
+                    </p>
+                <?php endif; ?>
+                <?php if ($journalSubgroup !== null): ?>
+                    <p class="text-muted">
+                        Подгруппа «<?= e((string) $journalSubgroup['name']) ?>» —
+                        в журнале только ваши студенты (<?= count($students) ?>).
+                        <a href="subgroup_roster.php?item_id=<?= (int) $itemId ?>&group_id=<?= (int) $groupId ?>&from=journal">
+                            Состав подгруппы
+                        </a>
+                    </p>
+                <?php elseif ($journalSubgroupBlocked): ?>
+                    <p class="alert alert--error">
+                        У предмета настроены подгруппы, но вы в них не назначены.
+                        Обратитесь к завучу — иначе выставлять оценки нельзя.
                     </p>
                 <?php endif; ?>
 

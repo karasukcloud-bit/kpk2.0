@@ -8,8 +8,12 @@ require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../curriculum.php';
 require_once __DIR__ . '/../curriculum_modules.php';
 require_once __DIR__ . '/../curriculum_composites.php';
+require_once __DIR__ . '/../curriculum_subgroups.php';
+require_once __DIR__ . '/../students.php';
 require_once __DIR__ . '/../teachers.php';
 require_once __DIR__ . '/../ktp.php';
+
+ensure_curriculum_subgroups_schema();
 
 require_curriculum_manager();
 
@@ -45,6 +49,7 @@ $openModuleModal = false;
 $openMdkModal = false;
 $openPartEditModal = false;
 $managePartsItemId = isset($_GET['manage_parts']) ? (int) $_GET['manage_parts'] : 0;
+$manageSubgroupsItemId = isset($_GET['manage_subgroups']) ? (int) $_GET['manage_subgroups'] : 0;
 $openModuleId = isset($_GET['open_module']) ? (int) $_GET['open_module'] : 0;
 $addedItemId = isset($_GET['added_item']) ? (int) $_GET['added_item'] : 0;
 $editFormData = [
@@ -373,6 +378,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'set_program_semesters') {
             $tabAfter = 'modules';
             $result = set_group_program_semesters($groupId, (int) ($_POST['program_semesters'] ?? 0));
+        } elseif ($action === 'add_subgroup') {
+            $sgItemId = (int) ($_POST['item_id'] ?? 0);
+            $result = add_curriculum_subgroup(
+                $sgItemId,
+                (string) ($_POST['subgroup_name'] ?? ''),
+                (int) ($_POST['teacher_id'] ?? 0) ?: null
+            );
+            if ($result['success']) {
+                $manageSubgroupsItemId = $sgItemId;
+            }
+        } elseif ($action === 'update_subgroup') {
+            $sgId = (int) ($_POST['subgroup_id'] ?? 0);
+            $existingSg = get_curriculum_subgroup_by_id($sgId);
+            $result = update_curriculum_subgroup(
+                $sgId,
+                (string) ($_POST['subgroup_name'] ?? ''),
+                (int) ($_POST['teacher_id'] ?? 0) ?: null
+            );
+            if ($result['success'] && $existingSg !== null) {
+                $manageSubgroupsItemId = (int) $existingSg['curriculum_item_id'];
+            }
+        } elseif ($action === 'delete_subgroup') {
+            $sgId = (int) ($_POST['subgroup_id'] ?? 0);
+            $existingSg = get_curriculum_subgroup_by_id($sgId);
+            $result = delete_curriculum_subgroup($sgId);
+            if ($result['success'] && $existingSg !== null) {
+                $manageSubgroupsItemId = (int) $existingSg['curriculum_item_id'];
+            }
         } else {
             $result = ['success' => false, 'error' => 'Неизвестное действие.'];
         }
@@ -398,6 +431,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'update_practice' => 'Практика обновлена.',
                 'delete_module_component' => 'Элемент модуля удалён.',
                 'set_program_semesters' => 'Срок обучения группы обновлён.',
+                'add_subgroup' => 'Подгруппа добавлена.',
+                'update_subgroup' => 'Подгруппа обновлена.',
+                'delete_subgroup' => 'Подгруппа удалена.',
             ];
             $successMessage = $messages[$action] ?? 'Изменения сохранены.';
             if ($action === 'add_mdk') {
@@ -410,6 +446,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $location = $redirectBase . '&tab=' . $tabAfter;
             if ($redirectManageParts > 0 && $tabAfter === 'subjects') {
                 $location .= '&manage_parts=' . $redirectManageParts;
+            }
+            if ($manageSubgroupsItemId > 0 && $tabAfter === 'subjects') {
+                $location .= '&manage_subgroups=' . $manageSubgroupsItemId;
             }
             if ($action === 'add_item' && !empty($result['id'])) {
                 $location .= '&added=' . (int) $result['id'];
@@ -606,6 +645,16 @@ require __DIR__ . '/../header.php';
             </div>
         <?php endif; ?>
 
+        <?php if ($manageSubgroupsItemId > 0): ?>
+            <?= render_curriculum_subgroups_panel(
+                $manageSubgroupsItemId,
+                $groupId,
+                $academicYear,
+                $teachers
+            ) ?>
+        <?php endif; ?>
+
+        <div class="curriculum-add-subject">
         <div class="panel__header curriculum-add-subject-head">
         <h3 class="subsection-title">Добавить предмет</h3>
             <div class="panel__header-actions">
@@ -748,6 +797,7 @@ require __DIR__ . '/../header.php';
                 <button type="submit" class="btn btn--primary" data-curriculum-add-submit>Добавить предмет</button>
             </div>
         </form>
+        </div>
         <script>
         (() => {
             const form = document.querySelector('[data-curriculum-add-form]');

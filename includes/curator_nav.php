@@ -44,6 +44,11 @@ $curatorTabIcon = static function (string $name): string {
         <?= $curatorTabIcon('attendance') ?>
         Посещаемость
     </a>
+    <a href="subgroups.php<?= $groupQuery ?>"
+       class="admin-tabs__item<?= $currentCuratorTab === 'subgroups' ? ' admin-tabs__item--active' : '' ?>">
+        <?= $curatorTabIcon('group') ?>
+        Подгруппы
+    </a>
     <a href="grades.php<?= $groupQuery ?>"
        class="admin-tabs__item<?= $currentCuratorTab === 'grades' ? ' admin-tabs__item--active' : '' ?>">
         <?= $curatorTabIcon('grades') ?>

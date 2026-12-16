@@ -5,11 +5,13 @@ declare(strict_types=1);
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/profile.php';
 require_once __DIR__ . '/../includes/gradebook.php';
+require_once __DIR__ . '/../includes/curriculum_subgroups.php';
 
 require_teacher_panel();
 
 $period = get_active_gradebook_period();
-$assignedSubjects = get_teacher_assigned_subjects((int) current_user()['id'], $period['academic_year']);
+$teacherId = (int) current_user()['id'];
+$assignedSubjects = get_teacher_assigned_subjects($teacherId, $period['academic_year']);
 
 $pageTitle = 'Мои предметы — Панель преподавателя';
 $showHeader = true;
@@ -51,10 +53,18 @@ require __DIR__ . '/../includes/header.php';
                     </thead>
                     <tbody>
                         <?php foreach ($assignedSubjects as $subject): ?>
+                        <?php
+                        $cid = (int) $subject['curriculum_item_id'];
+                        $rootId = curriculum_subgroup_root_item_id($subject);
+                        $mySg = get_teacher_curriculum_subgroup($rootId, $teacherId);
+                        ?>
                         <tr>
                             <td><?= e($subject['group_number']) ?></td>
                             <td>
                                 <?= e($subject['subject_name']) ?>
+                                <?php if ($mySg !== null): ?>
+                                    <span class="badge badge--role"><?= e((string) $mySg['name']) ?></span>
+                                <?php endif; ?>
                                 <?php if (($subject['journal_mode'] ?? '') === 'attestation_only'): ?>
                                     <span class="badge badge--role badge--semester-2">только ПА</span>
                                 <?php elseif ((int) ($subject['parent_item_id'] ?? 0) > 0): ?>
@@ -65,13 +75,19 @@ require __DIR__ . '/../includes/header.php';
                             <td><?= (int) $subject['ktp_count'] ?></td>
                             <td class="table__actions">
                                 <a
-                                    href="ktp.php?item_id=<?= (int) $subject['curriculum_item_id'] ?>"
+                                    href="ktp.php?item_id=<?= $cid ?>"
                                     class="btn btn--primary btn--sm"
                                 >КТП</a>
                                 <a
-                                    href="journal.php?group_id=<?= (int) $subject['group_id'] ?>&item_id=<?= (int) $subject['curriculum_item_id'] ?>"
+                                    href="journal.php?group_id=<?= (int) $subject['group_id'] ?>&item_id=<?= $cid ?>"
                                     class="btn btn--ghost btn--sm"
                                 >Журнал</a>
+                                <?php if ($mySg !== null): ?>
+                                    <a
+                                        href="subgroup_roster.php?item_id=<?= $cid ?>&group_id=<?= (int) $subject['group_id'] ?>&from=journal"
+                                        class="btn btn--ghost btn--sm"
+                                    >Состав</a>
+                                <?php endif; ?>
                             </td>
                         </tr>
                         <?php endforeach; ?>

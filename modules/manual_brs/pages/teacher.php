@@ -7,12 +7,14 @@ require_once __DIR__ . '/../../../includes/students.php';
 require_once __DIR__ . '/../../../includes/journal.php';
 require_once __DIR__ . '/../../../includes/grading.php';
 require_once __DIR__ . '/../../../includes/curriculum_composites.php';
+require_once __DIR__ . '/../../../includes/curriculum_subgroups.php';
 require_once __DIR__ . '/../bootstrap.php';
 
 require_teacher_panel();
 manual_brs_ensure_schema();
 
 $user = current_user();
+$teacherUserId = (int) ($user['id'] ?? 0);
 $activePeriod = get_active_gradebook_period();
 $academicYear = $activePeriod['academic_year'];
 
@@ -97,6 +99,31 @@ $sheet = null;
 $students = [];
 $rows = [];
 $brsWeights = manual_brs_weights();
+$manualBrsSubgroup = null;
+$manualBrsSubgroupBlocked = false;
+
+$filterManualBrsStudents = static function (array $list) use (
+    &$assignment,
+    $teacherUserId,
+    &$manualBrsSubgroup,
+    &$manualBrsSubgroupBlocked
+): array {
+    if ($assignment === null || $teacherUserId <= 0) {
+        return $list;
+    }
+    $rootId = curriculum_subgroup_root_item_id($assignment);
+    if (!curriculum_item_has_subgroups($rootId)) {
+        return $list;
+    }
+    $manualBrsSubgroup = get_teacher_curriculum_subgroup($rootId, $teacherUserId);
+    if ($manualBrsSubgroup === null) {
+        $manualBrsSubgroupBlocked = true;
+
+        return [];
+    }
+
+    return filter_students_for_curriculum_teacher($list, $rootId, $teacherUserId);
+};
 
 if ($assignment !== null) {
     $sheet = manual_brs_get_or_create_sheet($academicYear, $period, $groupId, $itemId);
@@ -141,7 +168,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                 } else {
                     if ($isAjaxPost) {
                         $entries = manual_brs_get_entries_map((int) $sheet['id']);
-                        $students = get_students_by_group($groupId);
+                        $students = $filterManualBrsStudents(get_students_by_group($groupId));
                         $builtRows = manual_brs_build_student_rows(
                             $students,
                             $entries,
@@ -182,12 +209,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                 }
             } elseif ($action === 'save_entry') {
                 $studentId = (int) ($_POST['student_id'] ?? 0);
+                if (!curriculum_teacher_can_grade_student($itemId, $teacherUserId, $studentId)) {
+                    $error = 'Студент не из вашей подгруппы.';
+                    if ($isAjaxPost) {
+                        $manualBrsJsonExit(['success' => false, 'error' => $error]);
+                    }
+                    $result = ['success' => false, 'error' => $error];
+                } else {
                 $result = manual_brs_save_entry(
                     (int) $sheet['id'],
                     $studentId,
                     $_POST,
                     (int) ($sheet['lessons_total'] ?? 0)
                 );
+                }
                 if (!$result['success']) {
                     $error = $result['error'] ?? 'Не удалось сохранить.';
                     if ($isAjaxPost) {
@@ -278,12 +313,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
             } elseif ($action === 'save_stage1_quick') {
                 // TEMPORARY: быстрая оценка КН без формы
                 $studentId = (int) ($_POST['student_id'] ?? 0);
+                if (!curriculum_teacher_can_grade_student($itemId, $teacherUserId, $studentId)) {
+                    $error = 'Студент не из вашей подгруппы.';
+                    if ($isAjaxPost) {
+                        $manualBrsJsonExit(['success' => false, 'error' => $error]);
+                    }
+                    $result = ['success' => false, 'error' => $error];
+                } else {
                 $quickRaw = $_POST['stage1_quick_grade'] ?? '';
                 $result = manual_brs_save_stage1_quick_grade(
                     (int) $sheet['id'],
                     $studentId,
                     $quickRaw === '' ? null : $quickRaw
                 );
+                }
                 if (!$result['success']) {
                     $error = $result['error'] ?? 'Не удалось сохранить оценку КН.';
                     if ($isAjaxPost) {
@@ -339,6 +382,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                 }
             } elseif ($action === 'save_pa') {
                 $studentId = (int) ($_POST['student_id'] ?? 0);
+                if (!curriculum_teacher_can_grade_student($itemId, $teacherUserId, $studentId)) {
+                    $error = 'Студент не из вашей подгруппы.';
+                    if ($isAjaxPost) {
+                        $manualBrsJsonExit(['success' => false, 'error' => $error]);
+                    }
+                    $result = ['success' => false, 'error' => $error];
+                } else {
                 $paRaw = $_POST['pa_points'] ?? $_POST['pa_grade'] ?? '';
                 $result = manual_brs_save_attestation(
                     $academicYear,
@@ -347,6 +397,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                     $studentId,
                     $paRaw === '' ? null : $paRaw
                 );
+                }
                 if (!$result['success']) {
                     $error = $result['error'] ?? 'Не удалось сохранить ПА.';
                     if ($isAjaxPost) {
@@ -434,7 +485,7 @@ if (
 }
 
 if ($assignment !== null && $sheet !== null) {
-    $students = get_students_by_group($groupId);
+    $students = $filterManualBrsStudents(get_students_by_group($groupId));
     $entries = manual_brs_get_entries_map((int) $sheet['id']);
     $rows = manual_brs_build_student_rows(
         $students,
@@ -513,6 +564,9 @@ require __DIR__ . '/../../../includes/header.php';
                         <?php elseif ($isJournalPart): ?>
                             · раздел
                         <?php endif; ?>
+                        <?php if ($manualBrsSubgroup !== null): ?>
+                            · подгруппа «<?= e((string) $manualBrsSubgroup['name']) ?>»
+                        <?php endif; ?>
                     </p>
                 </div>
                 <div class="panel__header-actions">
@@ -531,6 +585,18 @@ require __DIR__ . '/../../../includes/header.php';
                 </div>
             </div>
 
+            <?php if ($manualBrsSubgroupBlocked): ?>
+                <p class="alert alert--error">
+                    У предмета настроены подгруппы, но вы в них не назначены. Выставлять оценки нельзя.
+                </p>
+            <?php elseif ($manualBrsSubgroup !== null): ?>
+                <p class="text-muted">
+                    Показаны только студенты вашей подгруппы (<?= count($students) ?>).
+                    <a href="subgroup_roster.php?item_id=<?= (int) $itemId ?>&group_id=<?= (int) $groupId ?>&from=manual_brs">
+                        Состав подгруппы
+                    </a>
+                </p>
+            <?php endif; ?>
             <?php if ($isAttestationOnly): ?>
                 <p class="text-muted">
                     Составная дисциплина: баллы БРС — в разделах; здесь выставляется только ПА (баллы 0–100).

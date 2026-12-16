@@ -1765,12 +1765,61 @@ body {
     color: var(--color-muted, #64748b);
 }
 
+.curriculum-item__meta {
+    margin-top: 0.55rem;
+    display: grid;
+    gap: 0.35rem 0.75rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: 6px;
+    background: #f8fafc;
+    border: 1px solid #eef2f7;
+}
+
+.curriculum-item__meta-row {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: 0.5rem;
+    align-items: start;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+}
+
+.curriculum-item__meta-label {
+    color: var(--color-muted, #64748b);
+    font-weight: 500;
+}
+
+.curriculum-item__meta-value {
+    color: var(--color-text, #1e293b);
+    word-break: break-word;
+}
+
+.curriculum-item__subgroups {
+    margin: 0;
+    padding-left: 1.1rem;
+}
+
+.curriculum-item__subgroups li + li {
+    margin-top: 0.2rem;
+}
+
+.curriculum-item--part .curriculum-item__meta {
+    background: #f1f5f9;
+}
+
 .curriculum-item__actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.35rem;
     margin-top: 0.55rem;
+}
+
+@media (max-width: 640px) {
+    .curriculum-item__meta-row {
+        grid-template-columns: 1fr;
+        gap: 0.15rem;
+    }
 }
 
 .curriculum-part-add {
@@ -2293,12 +2342,27 @@ body {
     margin: 1.5rem 0;
 }
 
+.curriculum-add-subject {
+    margin-top: 1.75rem;
+    padding: 1.15rem 1.25rem 1.25rem;
+    border: 1px solid var(--color-border, #e2e8f0);
+    border-radius: 10px;
+    background: #f8fafc;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
 .curriculum-add-subject-head {
-    margin-bottom: 0.75rem;
+    margin: 0 0 1rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid #e2e8f0;
 }
 
 .curriculum-add-subject-head .subsection-title {
     margin: 0;
+}
+
+.curriculum-add-subject .form {
+    margin-top: 0;
 }
 
 .table tr.is-muted {
@@ -10793,4 +10857,65 @@ html.page-loader-on .page-loader {
         border: none !important;
         break-inside: avoid;
     }
+}
+
+.curriculum-subgroup-roster {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0.35rem 1rem;
+    margin: 0.75rem 0 1rem;
+    max-height: 320px;
+    overflow: auto;
+    padding: 0.5rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+}
+.curriculum-subgroup-edit .form__row,
+.curriculum-subgroups-panel .form__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: flex-end;
+}
+.curriculum-subgroup-edit .form__group {
+    min-width: 180px;
+    flex: 1;
+}
+
+.subgroup-assign-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.75rem 0 1rem;
+}
+.subgroup-assign-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+.subgroup-assign-table__col {
+    text-align: center;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+.subgroup-assign-table__teacher {
+    font-size: 0.75rem;
+    font-weight: 400;
+    max-width: 140px;
+    margin: 0.2rem auto 0;
+    white-space: normal;
+    line-height: 1.2;
+}
+.subgroup-assign-radio {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.35rem;
+    cursor: pointer;
+}
+.subgroup-assign-radio input {
+    width: 1.15rem;
+    height: 1.15rem;
+    cursor: pointer;
 }

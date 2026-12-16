@@ -8,6 +8,7 @@ require_once __DIR__ . '/students.php';
 require_once __DIR__ . '/organization.php';
 require_once __DIR__ . '/pdf.php';
 require_once __DIR__ . '/summary_table_export.php';
+require_once __DIR__ . '/curriculum_subgroups.php';
 
 /**
  * Цифровой отчёт преподавателя: сводка успеваемости по закреплённым предметам.
@@ -84,15 +85,29 @@ function build_teacher_digital_report(
                 $source,
                 $neededIds
             );
-            $students = get_students_by_group((int) $groupId);
-            if ($students === []) {
+            $allStudents = get_students_by_group((int) $groupId);
+            if ($allStudents === []) {
                 continue;
             }
 
             foreach ($items as $item) {
                 $itemId = (int) ($item['curriculum_item_id'] ?? 0);
                 $parentId = (int) ($item['parent_item_id'] ?? 0);
-                $rowKey = $groupId . ':' . $itemId;
+                $rootId = curriculum_subgroup_root_item_id($item);
+                $subgroup = get_teacher_curriculum_subgroup($rootId, $teacherId);
+                $students = $allStudents;
+                if (curriculum_item_has_subgroups($rootId)) {
+                    if ($subgroup === null) {
+                        continue;
+                    }
+                    $students = filter_students_for_curriculum_teacher(
+                        $allStudents,
+                        $rootId,
+                        $teacherId
+                    );
+                }
+                $rowKey = $groupId . ':' . $itemId
+                    . ($subgroup !== null ? ':sg' . (int) $subgroup['id'] : '');
                 if (!isset($buckets[$rowKey])) {
                     $subjectName = (string) ($item['subject_name'] ?? 'Без названия');
                     if ($parentId > 0) {
@@ -101,6 +116,9 @@ function build_teacher_digital_report(
                         if ($parentName !== '' && $parentName !== $subjectName) {
                             $subjectName = $parentName . ' — ' . $subjectName;
                         }
+                    }
+                    if ($subgroup !== null) {
+                        $subjectName .= ' · ' . (string) $subgroup['name'];
                     }
                     $buckets[$rowKey] = array_merge(teacher_digital_report_empty_bucket(), [
                         'key' => $rowKey,

@@ -976,8 +976,21 @@ function curriculum_item_is_assigned_teacher(?array $item, int $userId): bool
         return false;
     }
 
-    return (int) ($item['teacher_id'] ?? 0) === $userId
-        || (int) ($item['teacher2_id'] ?? 0) === $userId;
+    if ((int) ($item['teacher_id'] ?? 0) === $userId
+        || (int) ($item['teacher2_id'] ?? 0) === $userId
+    ) {
+        return true;
+    }
+
+    $itemId = (int) ($item['curriculum_item_id'] ?? $item['id'] ?? 0);
+    if ($itemId <= 0) {
+        return false;
+    }
+    if (!function_exists('get_teacher_curriculum_subgroup')) {
+        require_once __DIR__ . '/curriculum_subgroups.php';
+    }
+
+    return get_teacher_curriculum_subgroup($itemId, $userId) !== null;
 }
 
 /** Подпись преподавателей для карточек журнала / УП. */
@@ -994,6 +1007,115 @@ function curriculum_format_teachers_label(array $item): string
     }
 
     return implode(', ', $names);
+}
+
+/** Краткая подпись режима оценивания + формы ПА для одного семестра. */
+function curriculum_item_pa_label_for_semester(array $item, string $semesterKey): string
+{
+    $mode = curriculum_item_grading_mode_for_semester($item, $semesterKey);
+    $form = curriculum_item_attestation_form_for_semester($item, $semesterKey);
+    $parts = [];
+    if ($mode === 'pass') {
+        $parts[] = 'зачёт (без оценки)';
+    }
+    if ($form !== null && $form !== 'none') {
+        $parts[] = curriculum_attestation_form_label($form);
+    } elseif ($form === 'none') {
+        $parts[] = 'без ПА';
+    }
+    if ($parts === []) {
+        return 'оценка';
+    }
+
+    return implode(' · ', $parts);
+}
+
+/**
+ * Информативный блок карточки предмета в УП.
+ */
+function render_curriculum_item_meta_block(array $item, string $listSemester = '1'): string
+{
+    $itemId = (int) ($item['id'] ?? $item['curriculum_item_id'] ?? 0);
+    $semester = (string) ($item['semester'] ?? 'both');
+    $rows = [];
+
+    $rows[] = '<div class="curriculum-item__meta-row">'
+        . '<span class="curriculum-item__meta-label">Семестр</span>'
+        . '<span class="curriculum-item__meta-value">' . e(semester_label($semester)) . '</span>'
+        . '</div>';
+
+    if ($semester === 'both') {
+        $pa1 = curriculum_item_pa_label_for_semester($item, '1');
+        $pa2 = curriculum_item_pa_label_for_semester($item, '2');
+        if ($pa1 === $pa2) {
+            $rows[] = '<div class="curriculum-item__meta-row">'
+                . '<span class="curriculum-item__meta-label">ПА</span>'
+                . '<span class="curriculum-item__meta-value">' . e($pa1) . '</span>'
+                . '</div>';
+        } else {
+            $rows[] = '<div class="curriculum-item__meta-row">'
+                . '<span class="curriculum-item__meta-label">ПА</span>'
+                . '<span class="curriculum-item__meta-value">'
+                . '1 сем.: ' . e($pa1) . '<br>2 сем.: ' . e($pa2)
+                . '</span></div>';
+        }
+    } else {
+        $semKey = $semester === '2' ? '2' : '1';
+        $rows[] = '<div class="curriculum-item__meta-row">'
+            . '<span class="curriculum-item__meta-label">ПА</span>'
+            . '<span class="curriculum-item__meta-value">'
+            . e(curriculum_item_pa_label_for_semester($item, $semKey))
+            . '</span></div>';
+    }
+
+    $subgroups = [];
+    if ($itemId > 0) {
+        if (!function_exists('get_curriculum_subgroups')) {
+            $sgFile = __DIR__ . '/curriculum_subgroups.php';
+            if (is_file($sgFile)) {
+                require_once $sgFile;
+            }
+        }
+        if (function_exists('get_curriculum_subgroups')) {
+            $subgroups = get_curriculum_subgroups($itemId);
+        }
+    }
+
+    if ($subgroups !== []) {
+        $sgHtml = '<ul class="curriculum-item__subgroups">';
+        foreach ($subgroups as $sg) {
+            $teacher = trim((string) ($sg['teacher_name'] ?? ''));
+            $sgHtml .= '<li><strong>' . e((string) $sg['name']) . '</strong>'
+                . ' · ' . e($teacher !== '' ? $teacher : 'преподаватель не назначен')
+                . ' · студ.: ' . (int) ($sg['student_count'] ?? 0)
+                . '</li>';
+        }
+        $sgHtml .= '</ul>';
+        $rows[] = '<div class="curriculum-item__meta-row curriculum-item__meta-row--block">'
+            . '<span class="curriculum-item__meta-label">Подгруппы</span>'
+            . '<span class="curriculum-item__meta-value">' . $sgHtml . '</span>'
+            . '</div>';
+    } else {
+        $teacherName = curriculum_format_teachers_label($item);
+        $rows[] = '<div class="curriculum-item__meta-row">'
+            . '<span class="curriculum-item__meta-label">Преподаватель</span>'
+            . '<span class="curriculum-item__meta-value">'
+            . e($teacherName !== '' ? $teacherName : 'не назначен')
+            . '</span></div>';
+    }
+
+    $childrenCount = 0;
+    if (function_exists('get_curriculum_item_children')) {
+        $childrenCount = count(get_curriculum_item_children($itemId, $listSemester));
+    }
+    if ($childrenCount > 0) {
+        $rows[] = '<div class="curriculum-item__meta-row">'
+            . '<span class="curriculum-item__meta-label">Разделы</span>'
+            . '<span class="curriculum-item__meta-value">' . $childrenCount . '</span>'
+            . '</div>';
+    }
+
+    return '<div class="curriculum-item__meta">' . implode('', $rows) . '</div>';
 }
 
 function delete_curriculum_item(int $itemId): array
@@ -1153,10 +1275,6 @@ function render_curriculum_semester_table(
         $showPartsUi = $children !== []
             || $managePartsItemId === $id
             || curriculum_item_has_children($id);
-        $teacherName = curriculum_format_teachers_label($item);
-        if ($teacherName === '') {
-            $teacherName = '—';
-        }
 
         $titleHtml = '<span class="curriculum-item__index">' . ($index + 1) . '.</span> '
             . e($item['subject_name']);
@@ -1166,36 +1284,7 @@ function render_curriculum_semester_table(
         if ($isComposite) {
             $titleHtml .= ' <span class="badge badge--role badge--semester-2">БВС</span>';
         }
-        if ($children !== []) {
-            $titleHtml .= ' <span class="badge badge--role">разделы: ' . count($children) . '</span>';
-        }
-        if ($item['semester'] === 'both' && !$isMdk) {
-            $titleHtml .= ' ' . render_semester_badge('both');
-        }
         $isPassMode = (($item['grading_mode'] ?? 'grade') === 'pass');
-        $isPassMode2 = (($item['grading_mode_2'] ?? null) === 'pass');
-        if ((string) ($item['semester'] ?? '') === 'both'
-            && ($isPassMode || $isPassMode2 || ($item['attestation_form'] ?? null) !== ($item['attestation_form_2'] ?? null))
-        ) {
-            if ($isPassMode) {
-                $titleHtml .= ' <span class="badge badge--role">1 сем.: зачёт</span>';
-            }
-            if ($isPassMode2) {
-                $titleHtml .= ' <span class="badge badge--role">2 сем.: зачёт</span>';
-            }
-            $form1 = normalize_curriculum_attestation_form($item['attestation_form'] ?? null);
-            $form2 = normalize_curriculum_attestation_form($item['attestation_form_2'] ?? null);
-            if ($form1 !== null && $form1 !== 'none') {
-                $titleHtml .= ' <span class="badge badge--role">1 сем.: '
-                    . e(curriculum_attestation_form_label($form1)) . '</span>';
-            }
-            if ($form2 !== null && $form2 !== 'none' && $form2 !== $form1) {
-                $titleHtml .= ' <span class="badge badge--role">2 сем.: '
-                    . e(curriculum_attestation_form_label($form2)) . '</span>';
-            }
-        } elseif ($isPassMode) {
-            $titleHtml .= ' <span class="badge badge--role">зачёт</span>';
-        }
 
         $actions = render_curriculum_order_buttons($id, $listSemester, $index, $total);
         if ($isMdk) {
@@ -1220,6 +1309,9 @@ function render_curriculum_semester_table(
                 . ' data-has-parts="' . ($children !== [] ? '1' : '0') . '"'
                 . ' data-redirect-tab="subjects"'
                 . '>Редактировать</button>'
+                . '<a href="curriculum_edit.php?group_id=' . $groupId . '&year=' . $year
+                . '&tab=subjects&manage_subgroups=' . $id . '#curriculum-subgroups"'
+                . ' class="btn btn--ghost btn--sm">Подгруппы</a>'
                 . '<a href="curriculum_ktp.php?item_id=' . $id . '&group_id=' . $groupId . '&year=' . $year
                 . '" class="btn btn--ghost btn--sm">КТП</a>'
                 . '<form method="post" class="inline-form" onsubmit="return confirm(\'Удалить МДК из модуля?\');">'
@@ -1243,6 +1335,9 @@ function render_curriculum_semester_table(
                 . ' data-attestation-form="' . e((string) ($item['attestation_form'] ?? '')) . '"'
                 . ' data-attestation-form-2="' . e((string) ($item['attestation_form_2'] ?? '')) . '"'
                 . '>Изменить</button>'
+                . '<a href="curriculum_edit.php?group_id=' . $groupId . '&year=' . $year
+                . '&tab=subjects&manage_subgroups=' . $id . '#curriculum-subgroups"'
+                . ' class="btn btn--ghost btn--sm">Подгруппы</a>'
                 . '<a href="curriculum_ktp.php?item_id=' . $id . '&group_id=' . $groupId . '&year=' . $year
                 . '" class="btn btn--ghost btn--sm">КТП</a>'
                 . '<form method="post" class="inline-form" onsubmit="return confirm(\'Удалить предмет из учебного плана?\');">'
@@ -1255,28 +1350,18 @@ function render_curriculum_semester_table(
 
         $html .= '<article class="curriculum-item">'
             . '<div class="curriculum-item__title">' . $titleHtml . '</div>'
-            . '<div class="curriculum-item__teacher">' . e($teacherName) . '</div>'
+            . render_curriculum_item_meta_block($item, $listSemester)
             . '<div class="curriculum-item__actions">' . $actions . '</div>';
 
         foreach ($children as $part) {
             $partId = (int) $part['id'];
             $partSemester = (string) ($part['semester'] ?? 'both');
-            $partTeacher = curriculum_format_teachers_label($part);
-            if ($partTeacher === '') {
-                $partTeacher = '—';
-            }
             $html .= '<div class="curriculum-item curriculum-item--part">'
                 . '<div class="curriculum-item__title">'
                 . '↳ ' . e((string) $part['subject_name'])
                 . ' <span class="badge badge--role">раздел</span>'
-                . ' ' . render_semester_badge($partSemester);
-            $partAttForm = normalize_curriculum_attestation_form($part['attestation_form'] ?? null);
-            if ($partAttForm !== null && $partAttForm !== 'none') {
-                $html .= ' <span class="badge badge--role">'
-                    . e(curriculum_attestation_form_label($partAttForm)) . '</span>';
-            }
-            $html .= '</div>'
-                . '<div class="curriculum-item__teacher">' . e($partTeacher) . '</div>'
+                . '</div>'
+                . render_curriculum_item_meta_block($part, $listSemester)
                 . '<div class="curriculum-item__actions">'
                 . '<button type="button" class="btn btn--ghost btn--sm"'
                 . ' data-curriculum-part-edit-open'

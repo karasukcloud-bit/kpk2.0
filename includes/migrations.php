@@ -130,6 +130,8 @@ function run_migrations(PDO $pdo): void
     ensure_curriculum_modules_schema($pdo);
     require_once __DIR__ . '/curriculum_composites.php';
     ensure_curriculum_composites_schema($pdo);
+    require_once __DIR__ . '/curriculum_subgroups.php';
+    ensure_curriculum_subgroups_schema($pdo);
 
     $manualBrsBootstrap = __DIR__ . '/../modules/manual_brs/bootstrap.php';
     if (is_file($manualBrsBootstrap)) {

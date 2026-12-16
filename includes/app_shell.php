@@ -44,6 +44,7 @@ function build_app_shell(string $role, string $tab, string $appBase, int $curato
                     'items' => [
                         ['tab' => 'group', 'href' => $base . 'group.php' . $groupQuery, 'icon' => 'group', 'label' => 'Список студентов'],
                         ['tab' => 'attendance', 'href' => $base . 'attendance.php' . $groupQuery, 'icon' => 'attendance', 'label' => 'Посещаемость'],
+                        ['tab' => 'subgroups', 'href' => $base . 'subgroups.php' . $groupQuery, 'icon' => 'group', 'label' => 'Подгруппы'],
                         ['tab' => 'activities', 'href' => $base . 'activities.php' . $groupQuery, 'icon' => 'activities', 'label' => 'Занятость студентов'],
                         ['tab' => 'sanctions', 'href' => $base . 'sanctions.php' . $groupQuery, 'icon' => 'sanctions', 'label' => 'Взыскания'],
                     ],
