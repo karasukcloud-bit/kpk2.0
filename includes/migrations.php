@@ -85,8 +85,60 @@ function ensure_organization_schema(PDO $pdo): void
     ");
 }
 
+/**
+ * Версия схемы БД. Увеличивать при изменении ensure_* / DDL в этом файле
+ * и связанных ensure (composites, subgroups, manual_brs и т.д.),
+ * иначе на уже обновлённых серверах миграции не выполнятся.
+ */
+const SCHEMA_MIGRATION_VERSION = 1;
+
+const SCHEMA_MIGRATION_SETTING_KEY = 'schema_migration_version';
+
+function schema_migration_current_version(PDO $pdo): int
+{
+    try {
+        if (!$pdo->query("SHOW TABLES LIKE 'app_settings'")->fetch()) {
+            return 0;
+        }
+        $stmt = $pdo->prepare(
+            'SELECT setting_value FROM app_settings WHERE setting_key = ? LIMIT 1'
+        );
+        $stmt->execute([SCHEMA_MIGRATION_SETTING_KEY]);
+        $val = $stmt->fetchColumn();
+
+        return $val !== false ? max(0, (int) $val) : 0;
+    } catch (Throwable $e) {
+        return 0;
+    }
+}
+
+function schema_migration_store_version(PDO $pdo, int $version): void
+{
+    $pdo->prepare(
+        'INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)'
+    )->execute([SCHEMA_MIGRATION_SETTING_KEY, (string) $version]);
+}
+
+/**
+ * Полный прогон ensure_*. На обычных запросах вызывается только если
+ * schema_migration_version < SCHEMA_MIGRATION_VERSION.
+ */
 function run_migrations(PDO $pdo): void
 {
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+
+    $force = getenv('KPK_FORCE_SCHEMA_MIGRATE') === '1'
+        || (defined('KPK_FORCE_SCHEMA_MIGRATE') && KPK_FORCE_SCHEMA_MIGRATE);
+
+    if (!$force && schema_migration_current_version($pdo) >= SCHEMA_MIGRATION_VERSION) {
+        return;
+    }
+
     ensure_user_roles_schema($pdo);
     ensure_organization_schema($pdo);
     ensure_curriculum_schema($pdo);
@@ -140,6 +192,8 @@ function run_migrations(PDO $pdo): void
             manual_brs_ensure_schema($pdo);
         }
     }
+
+    schema_migration_store_version($pdo, SCHEMA_MIGRATION_VERSION);
 }
 
 function ensure_specialty_head_schema(PDO $pdo): void
@@ -1202,11 +1256,13 @@ function ensure_attendance_entries_history_schema(PDO $pdo): void
     }
 
     $nameCol = $pdo->query("SHOW COLUMNS FROM attendance_entries LIKE 'student_name'")->fetch();
+    $nameJustAdded = false;
     if (!$nameCol) {
         $pdo->exec(
             "ALTER TABLE attendance_entries
              ADD student_name VARCHAR(255) NOT NULL DEFAULT '' AFTER student_id"
         );
+        $nameJustAdded = true;
     }
 
     $studentCol = $pdo->query("SHOW COLUMNS FROM attendance_entries LIKE 'student_id'")->fetch();
@@ -1239,12 +1295,24 @@ function ensure_attendance_entries_history_schema(PDO $pdo): void
         );
     }
 
-    $pdo->exec(
-        "UPDATE attendance_entries ae
-         INNER JOIN students s ON s.id = ae.student_id
-         SET ae.student_name = s.full_name
-         WHERE ae.student_name = '' OR ae.student_name IS NULL"
-    );
+    // Backfill только при добавлении колонки или если ещё есть пустые имена (не на каждом запросе).
+    $needsNameBackfill = $nameJustAdded;
+    if (!$needsNameBackfill) {
+        $needsNameBackfill = (bool) $pdo->query(
+            "SELECT 1 FROM attendance_entries
+             WHERE student_id IS NOT NULL
+               AND (student_name = '' OR student_name IS NULL)
+             LIMIT 1"
+        )->fetch();
+    }
+    if ($needsNameBackfill) {
+        $pdo->exec(
+            "UPDATE attendance_entries ae
+             INNER JOIN students s ON s.id = ae.student_id
+             SET ae.student_name = s.full_name
+             WHERE ae.student_name = '' OR ae.student_name IS NULL"
+        );
+    }
 }
 
 function ensure_journal_schema(PDO $pdo): void

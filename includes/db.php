@@ -26,6 +26,8 @@ function db(): PDO
             PDO::ATTR_EMULATE_PREPARES   => false,
         ]);
 
+        // Миграции — только при schema_migration_version < SCHEMA_MIGRATION_VERSION
+        // (см. includes/migrations.php). На обычных запросах это 1–2 лёгких SELECT.
         require_once __DIR__ . '/migrations.php';
         run_migrations($pdo);
     }
