@@ -6,6 +6,7 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/organization.php';
 require_once __DIR__ . '/../includes/gradebook.php';
 require_once __DIR__ . '/../includes/grading.php';
+require_once __DIR__ . '/../includes/curriculum.php';
 require_once __DIR__ . '/../includes/attendance.php';
 
 require_admin();
@@ -34,6 +35,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'save_grading_config') {
             $result = save_grading_config($_POST);
             $editSection = 'grading';
+        } elseif ($action === 'add_attestation_form') {
+            $result = add_curriculum_attestation_form(
+                (string) ($_POST['form_label'] ?? ''),
+                (string) ($_POST['form_code'] ?? '')
+            );
+        } elseif ($action === 'update_attestation_form') {
+            $result = update_curriculum_attestation_form(
+                (string) ($_POST['form_code'] ?? ''),
+                (string) ($_POST['form_label'] ?? ''),
+                isset($_POST['is_active'])
+            );
+        } elseif ($action === 'delete_attestation_form') {
+            $result = delete_curriculum_attestation_form((string) ($_POST['form_code'] ?? ''));
         } elseif ($action === 'add_specialty') {
             $result = create_specialty($_POST['name'] ?? '', $_POST['code'] ?? '');
         } elseif ($action === 'add_group') {
@@ -73,6 +87,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     : 'Список учебных годов расширен на 10 лет.';
             } elseif ($action === 'save_grading_config') {
                 $successMessage = 'Настройки системы оценивания сохранены. Итоги в журналах пересчитаются автоматически.';
+            } elseif ($action === 'add_attestation_form') {
+                $successMessage = 'Вид ПА добавлен.';
+            } elseif ($action === 'update_attestation_form') {
+                $successMessage = 'Вид ПА обновлён.';
+            } elseif ($action === 'delete_attestation_form') {
+                $successMessage = !empty($result['deactivated'])
+                    ? 'Вид ПА отключён — он уже используется в учебном плане.'
+                    : 'Вид ПА удалён.';
             } elseif ($action === 'add_specialty') {
                 $successMessage = 'Специальность добавлена.';
             } elseif ($action === 'add_group') {
@@ -92,6 +114,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $redirect = 'info.php';
             if (in_array($action, ['add_attendance_reason', 'update_attendance_reason', 'delete_attendance_reason'], true)) {
                 $redirect .= '#attendance-reasons';
+            } elseif (in_array($action, ['add_attestation_form', 'update_attestation_form', 'delete_attestation_form'], true)) {
+                $redirect .= '#attestation-forms';
             } elseif ($action === 'add_group') {
                 $redirect .= '#groups';
             } elseif ($action === 'add_specialty') {
@@ -114,6 +138,7 @@ $yearOptions = get_academic_year_options($gradebookPeriod['academic_year']);
 $specialties = get_all_specialties();
 $groups = get_all_groups();
 $attendanceReasons = get_attendance_reasons(false);
+$attestationForms = get_curriculum_attestation_forms();
 $success = flash_get('success');
 $flashError = flash_get('error');
 $error = $error ?? $flashError;
@@ -640,6 +665,118 @@ $gradingSystemLabel = $gradingConfig['system'] === 'brs'
             </div>
         </form>
         <?php endif; ?>
+    </section>
+
+    <section class="panel" id="attestation-forms">
+        <div class="panel__header panel__header--compact">
+            <h2>Виды промежуточной аттестации (ПА)</h2>
+        </div>
+        <p class="text-muted">
+            Справочник для учебного плана: зачёт, экзамен и свои виды.
+            Код хранится в базе; название можно менять. Неактивные не показываются при выборе в УП.
+        </p>
+
+        <?php if ($attestationForms === []): ?>
+            <p class="text-muted">Виды ПА не заданы.</p>
+        <?php else: ?>
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Название</th>
+                            <th>Код</th>
+                            <th>Статус</th>
+                            <th class="table__actions-col">Действия</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($attestationForms as $form): ?>
+                        <?php $formId = 'att-form-' . preg_replace('/[^a-z0-9_]/', '', $form['code']); ?>
+                        <tr>
+                            <td>
+                                <input
+                                    type="text"
+                                    name="form_label"
+                                    form="<?= e($formId) ?>"
+                                    value="<?= e($form['label']) ?>"
+                                    required
+                                    maxlength="80"
+                                    class="attendance-reason-form__name"
+                                >
+                            </td>
+                            <td><code><?= e($form['code']) ?></code></td>
+                            <td>
+                                <label class="checkbox-inline">
+                                    <input
+                                        type="checkbox"
+                                        name="is_active"
+                                        form="<?= e($formId) ?>"
+                                        value="1"
+                                        <?= !empty($form['active']) ? 'checked' : '' ?>
+                                    >
+                                    Активен
+                                </label>
+                            </td>
+                            <td class="table__actions">
+                                <form method="post" id="<?= e($formId) ?>" class="form-inline">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="action" value="update_attestation_form">
+                                    <input type="hidden" name="form_code" value="<?= e($form['code']) ?>">
+                                    <button type="submit" class="btn btn--ghost btn--sm">Сохранить</button>
+                                </form>
+                                <?php if ($form['code'] !== 'none'): ?>
+                                <form method="post" class="form-inline">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="action" value="delete_attestation_form">
+                                    <input type="hidden" name="form_code" value="<?= e($form['code']) ?>">
+                                    <button
+                                        type="submit"
+                                        class="btn btn--danger btn--sm"
+                                        onclick="return confirm('Удалить вид ПА? Если он используется в УП — будет отключён.')"
+                                    >Удалить</button>
+                                </form>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+
+        <h3 class="subsection-title">Добавить вид ПА</h3>
+        <form method="post" class="form form--inline">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="add_attestation_form">
+            <div class="form__row form__row--3">
+                <div class="form__group">
+                    <label for="new_att_label">Название</label>
+                    <input
+                        type="text"
+                        id="new_att_label"
+                        name="form_label"
+                        required
+                        maxlength="80"
+                        placeholder="Курсовая работа"
+                    >
+                </div>
+                <div class="form__group">
+                    <label for="new_att_code">Код (необязательно)</label>
+                    <input
+                        type="text"
+                        id="new_att_code"
+                        name="form_code"
+                        maxlength="32"
+                        placeholder="kursovaya"
+                        pattern="[a-z][a-z0-9_]*"
+                    >
+                    <p class="text-muted form-hint">Латиница. Если пусто — сгенерируется из названия.</p>
+                </div>
+                <div class="form__group form__group--align-end">
+                    <button type="submit" class="btn btn--primary btn--block">Добавить</button>
+                </div>
+            </div>
+        </form>
     </section>
 
     <section class="panel" id="attendance-reasons">

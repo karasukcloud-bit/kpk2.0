@@ -90,7 +90,7 @@ function ensure_organization_schema(PDO $pdo): void
  * и связанных ensure (composites, subgroups, manual_brs и т.д.),
  * иначе на уже обновлённых серверах миграции не выполнятся.
  */
-const SCHEMA_MIGRATION_VERSION = 1;
+const SCHEMA_MIGRATION_VERSION = 2;
 
 const SCHEMA_MIGRATION_SETTING_KEY = 'schema_migration_version';
 
@@ -2193,9 +2193,9 @@ function ensure_curriculum_modules_schema(PDO $pdo): void
         'start_abs_semester' => 'ADD start_abs_semester TINYINT UNSIGNED NULL DEFAULT NULL AFTER component_index',
         'end_abs_semester' => 'ADD end_abs_semester TINYINT UNSIGNED NULL DEFAULT NULL AFTER start_abs_semester',
         'grading_mode' => "ADD grading_mode ENUM('grade', 'pass') NOT NULL DEFAULT 'grade' AFTER semester",
-        'attestation_form' => "ADD attestation_form ENUM('none', 'credit', 'diff_credit', 'exam') NULL DEFAULT NULL AFTER grading_mode",
+        'attestation_form' => 'ADD attestation_form VARCHAR(32) NULL DEFAULT NULL AFTER grading_mode',
         'grading_mode_2' => "ADD grading_mode_2 ENUM('grade', 'pass') NULL DEFAULT NULL AFTER attestation_form",
-        'attestation_form_2' => "ADD attestation_form_2 ENUM('none', 'credit', 'diff_credit', 'exam') NULL DEFAULT NULL AFTER grading_mode_2",
+        'attestation_form_2' => 'ADD attestation_form_2 VARCHAR(32) NULL DEFAULT NULL AFTER grading_mode_2',
         'teacher2_id' => 'ADD teacher2_id INT UNSIGNED NULL DEFAULT NULL AFTER teacher_id',
     ];
 
@@ -2203,6 +2203,23 @@ function ensure_curriculum_modules_schema(PDO $pdo): void
         $exists = $pdo->query("SHOW COLUMNS FROM curriculum_items LIKE " . $pdo->quote($name))->fetch();
         if (!$exists) {
             $pdo->exec('ALTER TABLE curriculum_items ' . $ddl);
+        }
+    }
+
+    // Виды ПА настраиваются админом — колонки VARCHAR, не ENUM.
+    foreach (['attestation_form', 'attestation_form_2'] as $attColName) {
+        $attCol = $pdo->query(
+            'SHOW COLUMNS FROM curriculum_items LIKE ' . $pdo->quote($attColName)
+        )->fetch(PDO::FETCH_ASSOC);
+        if (!$attCol) {
+            continue;
+        }
+        $attType = strtolower((string) ($attCol['Type'] ?? ''));
+        if (strpos($attType, 'enum(') !== false || strpos($attType, 'varchar') === false) {
+            $pdo->exec(
+                'ALTER TABLE curriculum_items
+                 MODIFY `' . $attColName . '` VARCHAR(32) NULL DEFAULT NULL'
+            );
         }
     }
 

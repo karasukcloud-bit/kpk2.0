@@ -521,26 +521,289 @@ function normalize_curriculum_grading_mode($value): string
         : 'grade';
 }
 
-/** Формы ПА: null = как раньше (legacy), none = без ПА. */
-function curriculum_attestation_form_values(): array
+/** @return list<array{code:string,label:string,active:bool}> */
+function default_curriculum_attestation_forms(): array
 {
-    return ['none', 'credit', 'diff_credit', 'exam'];
+    return [
+        ['code' => 'none', 'label' => 'Без ПА', 'active' => true],
+        ['code' => 'credit', 'label' => 'Зачёт', 'active' => true],
+        ['code' => 'diff_credit', 'label' => 'Дифф. зачёт', 'active' => true],
+        ['code' => 'exam', 'label' => 'Экзамен', 'active' => true],
+    ];
+}
+
+/**
+ * Справочник видов ПА (из настроек админа).
+ *
+ * @return list<array{code:string,label:string,active:bool}>
+ */
+function get_curriculum_attestation_forms(): array
+{
+    require_once __DIR__ . '/gradebook.php';
+    ensure_app_settings_value_column();
+    $raw = get_app_setting('curriculum_attestation_forms');
+    if ($raw === null || $raw === '') {
+        return default_curriculum_attestation_forms();
+    }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded) || $decoded === []) {
+        return default_curriculum_attestation_forms();
+    }
+
+    $out = [];
+    $seen = [];
+    foreach ($decoded as $row) {
+        if (!is_array($row)) {
+            continue;
+        }
+        $code = normalize_curriculum_attestation_form_code((string) ($row['code'] ?? ''));
+        $label = trim((string) ($row['label'] ?? ''));
+        if ($code === null || $label === '' || isset($seen[$code])) {
+            continue;
+        }
+        $seen[$code] = true;
+        $out[] = [
+            'code' => $code,
+            'label' => mb_substr($label, 0, 80),
+            'active' => !empty($row['active']),
+        ];
+    }
+
+    return $out !== [] ? $out : default_curriculum_attestation_forms();
+}
+
+/** Код вида ПА: латиница, цифры, _ ; 1–32 символа. */
+function normalize_curriculum_attestation_form_code(string $code): ?string
+{
+    $code = strtolower(trim($code));
+    if ($code === '' || !preg_match('/^[a-z][a-z0-9_]{0,31}$/', $code)) {
+        return null;
+    }
+
+    return $code;
+}
+
+/**
+ * @param list<array{code?:string,label?:string,active?:mixed}>|array $rows
+ * @return array{success:bool,error?:string,forms?:list}
+ */
+function save_curriculum_attestation_forms(array $rows): array
+{
+    require_once __DIR__ . '/gradebook.php';
+    ensure_app_settings_value_column();
+
+    $out = [];
+    $seen = [];
+    foreach ($rows as $row) {
+        if (!is_array($row)) {
+            continue;
+        }
+        $code = normalize_curriculum_attestation_form_code((string) ($row['code'] ?? ''));
+        $label = trim((string) ($row['label'] ?? ''));
+        if ($code === null) {
+            return ['success' => false, 'error' => 'Некорректный код вида ПА (латиница, например credit).'];
+        }
+        if ($label === '') {
+            return ['success' => false, 'error' => 'Укажите название для «' . $code . '».'];
+        }
+        if (isset($seen[$code])) {
+            return ['success' => false, 'error' => 'Код «' . $code . '» повторяется.'];
+        }
+        $seen[$code] = true;
+        $out[] = [
+            'code' => $code,
+            'label' => mb_substr($label, 0, 80),
+            'active' => !empty($row['active']),
+        ];
+    }
+    if ($out === []) {
+        return ['success' => false, 'error' => 'Нужен хотя бы один вид ПА.'];
+    }
+
+    set_app_setting('curriculum_attestation_forms', json_encode($out, JSON_UNESCAPED_UNICODE));
+
+    return ['success' => true, 'forms' => $out];
+}
+
+/**
+ * @return array{success:bool,error?:string}
+ */
+function add_curriculum_attestation_form(string $label, string $code = ''): array
+{
+    $label = trim($label);
+    if ($label === '') {
+        return ['success' => false, 'error' => 'Укажите название вида ПА.'];
+    }
+    $code = trim($code);
+    if ($code === '') {
+        $code = curriculum_attestation_form_code_from_label($label);
+    }
+    $norm = normalize_curriculum_attestation_form_code($code);
+    if ($norm === null) {
+        return ['success' => false, 'error' => 'Код: латиница с маленькой буквы (например kursovoy).'];
+    }
+    $forms = get_curriculum_attestation_forms();
+    foreach ($forms as $form) {
+        if ($form['code'] === $norm) {
+            return ['success' => false, 'error' => 'Такой код уже есть.'];
+        }
+    }
+    $forms[] = ['code' => $norm, 'label' => mb_substr($label, 0, 80), 'active' => true];
+
+    return save_curriculum_attestation_forms($forms);
+}
+
+/**
+ * @return array{success:bool,error?:string}
+ */
+function update_curriculum_attestation_form(string $code, string $label, bool $active): array
+{
+    $norm = normalize_curriculum_attestation_form_code($code);
+    if ($norm === null) {
+        return ['success' => false, 'error' => 'Вид ПА не найден.'];
+    }
+    $label = trim($label);
+    if ($label === '') {
+        return ['success' => false, 'error' => 'Укажите название.'];
+    }
+    $forms = get_curriculum_attestation_forms();
+    $found = false;
+    foreach ($forms as &$form) {
+        if ($form['code'] === $norm) {
+            $form['label'] = mb_substr($label, 0, 80);
+            $form['active'] = $active;
+            $found = true;
+            break;
+        }
+    }
+    unset($form);
+    if (!$found) {
+        return ['success' => false, 'error' => 'Вид ПА не найден.'];
+    }
+
+    return save_curriculum_attestation_forms($forms);
+}
+
+/**
+ * @return array{success:bool,error?:string,deactivated?:bool}
+ */
+function delete_curriculum_attestation_form(string $code): array
+{
+    $norm = normalize_curriculum_attestation_form_code($code);
+    if ($norm === null) {
+        return ['success' => false, 'error' => 'Вид ПА не найден.'];
+    }
+    if ($norm === 'none') {
+        return ['success' => false, 'error' => '«Без ПА» удалять нельзя — можно отключить.'];
+    }
+    $forms = get_curriculum_attestation_forms();
+    $inUse = curriculum_attestation_form_is_used($norm);
+    if ($inUse) {
+        $currentLabel = curriculum_attestation_form_label($norm);
+        $result = update_curriculum_attestation_form($norm, $currentLabel, false);
+        if ($result['success']) {
+            $result['deactivated'] = true;
+        }
+
+        return $result;
+    }
+    $next = [];
+    foreach ($forms as $form) {
+        if ($form['code'] !== $norm) {
+            $next[] = $form;
+        }
+    }
+    if ($next === []) {
+        return ['success' => false, 'error' => 'Нельзя удалить последний вид ПА.'];
+    }
+
+    return save_curriculum_attestation_forms($next);
+}
+
+function curriculum_attestation_form_is_used(string $code): bool
+{
+    if (!curriculum_items_has_column('attestation_form')) {
+        return false;
+    }
+    $sql = 'SELECT 1 FROM curriculum_items WHERE attestation_form = ?';
+    $params = [$code];
+    if (curriculum_items_has_column('attestation_form_2')) {
+        $sql .= ' OR attestation_form_2 = ?';
+        $params[] = $code;
+    }
+    $sql .= ' LIMIT 1';
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+
+    return (bool) $stmt->fetch();
+}
+
+function curriculum_attestation_form_code_from_label(string $label): string
+{
+    $map = [
+        'а' => 'a', 'б' => 'b', 'в' => 'v', 'г' => 'g', 'д' => 'd', 'е' => 'e', 'ё' => 'e',
+        'ж' => 'zh', 'з' => 'z', 'и' => 'i', 'й' => 'y', 'к' => 'k', 'л' => 'l', 'м' => 'm',
+        'н' => 'n', 'о' => 'o', 'п' => 'p', 'р' => 'r', 'с' => 's', 'т' => 't', 'у' => 'u',
+        'ф' => 'f', 'х' => 'h', 'ц' => 'c', 'ч' => 'ch', 'ш' => 'sh', 'щ' => 'sch', 'ъ' => '',
+        'ы' => 'y', 'ь' => '', 'э' => 'e', 'ю' => 'yu', 'я' => 'ya',
+    ];
+    $label = mb_strtolower(trim($label), 'UTF-8');
+    $out = '';
+    $len = mb_strlen($label, 'UTF-8');
+    for ($i = 0; $i < $len; $i++) {
+        $ch = mb_substr($label, $i, 1, 'UTF-8');
+        if (isset($map[$ch])) {
+            $out .= $map[$ch];
+        } elseif (preg_match('/[a-z0-9]/', $ch)) {
+            $out .= $ch;
+        } else {
+            $out .= '_';
+        }
+    }
+    $out = trim(preg_replace('/_+/', '_', $out) ?? '', '_');
+    if ($out === '' || !preg_match('/^[a-z]/', $out)) {
+        $out = 'pa_' . substr(md5($label), 0, 6);
+    }
+
+    return substr($out, 0, 32);
+}
+
+/** Коды активных видов ПА (для select в УП). */
+function curriculum_attestation_form_values(bool $activeOnly = true): array
+{
+    $codes = [];
+    foreach (get_curriculum_attestation_forms() as $form) {
+        if ($activeOnly && !$form['active']) {
+            continue;
+        }
+        $codes[] = $form['code'];
+    }
+
+    return $codes;
 }
 
 function curriculum_attestation_form_label(?string $form): string
 {
-    $labels = [
+    if ($form === null || $form === '') {
+        return 'По умолчанию';
+    }
+    foreach (get_curriculum_attestation_forms() as $row) {
+        if ($row['code'] === $form) {
+            return $row['label'];
+        }
+    }
+    $legacy = [
         'none' => 'Без ПА',
         'credit' => 'Зачёт',
         'diff_credit' => 'Дифф. зачёт',
         'exam' => 'Экзамен',
     ];
 
-    return $labels[$form ?? ''] ?? 'По умолчанию';
+    return $legacy[$form] ?? $form;
 }
 
 /**
- * @return ?string null (legacy), none|credit|diff_credit|exam
+ * @return ?string null (legacy / пусто), иначе код из справочника
  */
 function normalize_curriculum_attestation_form($value): ?string
 {
@@ -548,8 +811,17 @@ function normalize_curriculum_attestation_form($value): ?string
         return null;
     }
     $value = (string) $value;
+    foreach (get_curriculum_attestation_forms() as $form) {
+        if ($form['code'] === $value) {
+            return $value;
+        }
+    }
+    // Уже сохранённые в УП коды, даже если вид отключили.
+    if (normalize_curriculum_attestation_form_code($value) === $value) {
+        return $value;
+    }
 
-    return in_array($value, curriculum_attestation_form_values(), true) ? $value : null;
+    return null;
 }
 
 /** Нормализация семестра для выбора режима (1|2). */
@@ -679,7 +951,7 @@ function curriculum_item_has_attestation(?array $item, ?string $semester = null)
     if ($form === 'none') {
         return false;
     }
-    if (in_array((string) $form, ['credit', 'diff_credit', 'exam'], true)) {
+    if ($form !== null && $form !== '') {
         return true;
     }
 
@@ -718,7 +990,11 @@ function render_curriculum_attestation_form_options(?string $selected = null): s
     $selected = normalize_curriculum_attestation_form($selected);
     $html = '<option value=""' . ($selected === null ? ' selected' : '') . '>'
         . 'По умолчанию (как сейчас)</option>';
-    foreach (curriculum_attestation_form_values() as $value) {
+    $codes = curriculum_attestation_form_values(true);
+    if ($selected !== null && !in_array($selected, $codes, true)) {
+        $codes[] = $selected;
+    }
+    foreach ($codes as $value) {
         $html .= '<option value="' . e($value) . '"'
             . ($selected === $value ? ' selected' : '') . '>'
             . e(curriculum_attestation_form_label($value)) . '</option>';
