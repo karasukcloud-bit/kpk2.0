@@ -16,6 +16,10 @@ if (!empty($useAppShell) || !empty($useCuratorShell)) {
        class="admin-tabs__item<?= $currentDeputyTab === 'grades' ? ' admin-tabs__item--active' : '' ?>">
         Электронные ведомости
     </a>
+    <a href="pm_totals.php"
+       class="admin-tabs__item<?= $currentDeputyTab === 'pm_totals' ? ' admin-tabs__item--active' : '' ?>">
+        Итоги ПМ
+    </a>
     <a href="record_books.php"
        class="admin-tabs__item<?= $currentDeputyTab === 'record_books' ? ' admin-tabs__item--active' : '' ?>">
         Зачётные книжки

@@ -288,6 +288,19 @@ CREATE TABLE IF NOT EXISTS journal_grades (
         ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS pm_student_grades (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    group_id INT UNSIGNED NOT NULL,
+    student_id INT UNSIGNED NOT NULL,
+    module_id INT UNSIGNED NOT NULL,
+    kind ENUM('practice', 'exam') NOT NULL,
+    curriculum_item_id INT UNSIGNED NOT NULL DEFAULT 0,
+    grade TINYINT UNSIGNED NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_pm_student_grades (student_id, module_id, kind, curriculum_item_id),
+    KEY idx_pm_student_grades_group (group_id, module_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Администратор создаётся через install.php:
 -- Email: admin@kpk.local
 -- Пароль: admin123

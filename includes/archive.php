@@ -22,6 +22,11 @@ function archive_grade_change_reasons(): array
     ];
 }
 
+function archive_gradebook_source(): string
+{
+    return is_manual_brs_gradebook_active() ? 'manual_brs' : 'journal';
+}
+
 function archive_reason_label(string $code): string
 {
     return archive_grade_change_reasons()[$code] ?? $code;
@@ -167,7 +172,12 @@ function archive_gradebooks_for_period(string $academicYear, string $semester, b
 
     $incomplete = [];
     foreach ($groups as $group) {
-        $status = get_gradebook_completion_status((int) $group['id'], $academicYear, $semester);
+        $status = get_gradebook_completion_status(
+            (int) $group['id'],
+            $academicYear,
+            $semester,
+            archive_gradebook_source()
+        );
         if (empty($status['empty']) && empty($status['complete'])) {
             $incomplete[] = (string) $group['number'];
         }
@@ -232,7 +242,12 @@ function archive_gradebooks_for_period(string $academicYear, string $semester, b
 
             $students = get_students_by_group($groupId);
             $subjects = get_group_curriculum_subjects($groupId, $academicYear, $semester);
-            $grades = get_gradebook_grades_from_journal($groupId, $academicYear, $semester);
+            $grades = get_gradebook_grades_by_source(
+                $groupId,
+                $academicYear,
+                $semester,
+                archive_gradebook_source()
+            );
 
             foreach ($students as $index => $student) {
                 $studentStmt->execute([

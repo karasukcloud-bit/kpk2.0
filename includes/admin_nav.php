@@ -42,6 +42,10 @@ if (!empty($useAppShell) || !empty($useCuratorShell)) {
         БРС
     </a>
     <?php endif; ?>
+    <a href="pm_totals.php"
+       class="admin-tabs__item<?= $currentAdminTab === 'pm_totals' ? ' admin-tabs__item--active' : '' ?>">
+        Итоги ПМ
+    </a>
     <a href="archive.php"
        class="admin-tabs__item<?= $currentAdminTab === 'archive' ? ' admin-tabs__item--active' : '' ?>">
         Архив

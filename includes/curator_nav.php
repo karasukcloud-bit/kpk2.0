@@ -61,6 +61,11 @@ $curatorTabIcon = static function (string $name): string {
         Ведомость Ручное БРС
     </a>
     <?php endif; ?>
+    <a href="pm_totals.php<?= $groupQuery ?>"
+       class="admin-tabs__item<?= $currentCuratorTab === 'pm_totals' ? ' admin-tabs__item--active' : '' ?>">
+        <?= $curatorTabIcon('grades') ?>
+        Итоги ПМ
+    </a>
     <a href="report.php<?= $groupQuery ?>"
        class="admin-tabs__item<?= $currentCuratorTab === 'report' ? ' admin-tabs__item--active' : '' ?>">
         <?= $curatorTabIcon('report') ?>

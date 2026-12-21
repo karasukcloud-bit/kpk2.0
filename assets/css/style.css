@@ -10919,3 +10919,12 @@ html.page-loader-on .page-loader {
     height: 1.15rem;
     cursor: pointer;
 }
+.pm-totals-module { margin-top: 1.75rem; }
+.pm-totals-module h3 { margin-bottom: 0.75rem; }
+.pm-totals-module h4 { margin: 1rem 0 0.35rem; }
+.pm-totals-meta { margin: 0 0 0.5rem; color: #667085; font-size: 0.85rem; }
+.pm-totals-cell { text-align: center; }
+.pm-totals-grade { font-weight: 600; }
+.pm-totals-grade--2 { color: #b42318; }
+.pm-totals-grade--empty { color: #98a2b3; font-weight: 400; }
+.pm-totals-select { width: 3.4rem; }

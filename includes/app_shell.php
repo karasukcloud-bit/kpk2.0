@@ -30,6 +30,7 @@ function build_app_shell(string $role, string $tab, string $appBase, int $curato
                 'label' => 'Ручное БРС',
             ];
         }
+        $docs[] = ['tab' => 'pm_totals', 'href' => $base . 'pm_totals.php' . $groupQuery, 'icon' => 'grades', 'label' => 'Итоги ПМ'];
         $docs[] = ['tab' => 'characteristics', 'href' => $base . 'characteristics.php' . $groupQuery, 'icon' => 'characteristics', 'label' => 'Характеристики'];
         $docs[] = ['tab' => 'archive', 'href' => $base . 'archive.php', 'icon' => 'archive', 'label' => 'Архив'];
 
@@ -77,6 +78,7 @@ function build_app_shell(string $role, string $tab, string $appBase, int $curato
             $items[] = ['tab' => 'manual_brs_gradebook', 'href' => $base . 'manual_brs_gradebook.php', 'icon' => 'grades', 'label' => 'БРС'];
         }
         $items = array_merge($items, [
+            ['tab' => 'pm_totals', 'href' => $base . 'pm_totals.php', 'icon' => 'grades', 'label' => 'Итоги ПМ'],
             ['tab' => 'archive', 'href' => $base . 'archive.php', 'icon' => 'archive', 'label' => 'Архив'],
             ['tab' => 'notifications', 'href' => $base . 'notifications.php', 'icon' => 'notify', 'label' => 'Уведомления'],
             ['tab' => 'mobile_notifications', 'href' => $base . 'mobile_notifications.php', 'icon' => 'phone', 'label' => 'Телефон'],
@@ -108,6 +110,7 @@ function build_app_shell(string $role, string $tab, string $appBase, int $curato
                     'items' => [
                         ['tab' => 'curriculum', 'href' => $base . 'curriculum.php', 'icon' => 'grades', 'label' => 'Учебный план'],
                         ['tab' => 'grades', 'href' => $base . 'grades.php', 'icon' => 'grades', 'label' => 'Электронные ведомости'],
+                        ['tab' => 'pm_totals', 'href' => $base . 'pm_totals.php', 'icon' => 'grades', 'label' => 'Итоги ПМ'],
                         ['tab' => 'record_books', 'href' => $base . 'record_books.php', 'icon' => 'characteristics', 'label' => 'Зачётные книжки'],
                     ],
                 ],
