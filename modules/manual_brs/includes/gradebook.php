@@ -110,6 +110,10 @@ function manual_brs_failing_entries_for_student(
                 null,
                 null
             );
+            $childSem = manual_brs_apply_semester_marks(
+                $childSem,
+                (string) ($ctx['calc'][$childId][$studentId]['semester_marks'] ?? '')
+            );
             if ((int) ($childSem['grade'] ?? 0) === 2) {
                 $section = (string) ($child['subject_name'] ?? 'Раздел');
                 $partTwos[] = [
@@ -422,6 +426,10 @@ function manual_brs_composite_gap_flags_from_batch(
                     $points !== null ? (float) $points : null,
                     null,
                     $childPa
+                );
+                $childSem = manual_brs_apply_semester_marks(
+                    $childSem,
+                    (string) ($batch['calc'][$childId][$studentId]['semester_marks'] ?? '')
                 );
                 if ($childSem['grade'] === null) {
                     $flags['sections'] = true;

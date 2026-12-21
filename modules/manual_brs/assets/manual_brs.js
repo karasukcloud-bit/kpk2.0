@@ -286,6 +286,20 @@
     const controlAvgNode = modal.querySelector('[data-manual-brs-control-avg]');
     const totalNode = modal.querySelector('[data-manual-brs-total]');
     const statusNode = modal.querySelector('[data-manual-brs-form-status]');
+    const semesterMarksInput = modal.querySelector('[data-manual-brs-semester-marks]');
+    const semesterMarksAvgNode = modal.querySelector('[data-manual-brs-semester-marks-avg]');
+
+    function gradeFromSemesterMarks(raw) {
+        const marks = parseMarks(raw);
+        if (!marks.length) {
+            return null;
+        }
+        if (marks.indexOf(2) !== -1) {
+            return 2;
+        }
+        const mean = marks.reduce((a, b) => a + b, 0) / marks.length;
+        return Math.max(2, Math.min(5, Math.round(mean)));
+    }
     const paForm = document.querySelector('[data-manual-brs-pa-form]');
     const paStudentInput = paForm ? paForm.querySelector('[data-manual-brs-pa-student]') : null;
     const paValueInput = paForm ? paForm.querySelector('[data-manual-brs-pa-value]') : null;
@@ -489,9 +503,20 @@
             }
         }
 
+        const semesterMarksRaw = semesterMarksInput ? semesterMarksInput.value : '';
+        const semesterMarks = parseMarks(semesterMarksRaw);
+        const semesterOverride = gradeFromSemesterMarks(semesterMarksRaw);
+        if (semesterMarksAvgNode) {
+            semesterMarksAvgNode.textContent = semesterOverride !== null
+                ? String(semesterOverride)
+                : '—';
+        }
+
         if (!halfPoints.length) {
-            totalNode.textContent = '—';
-            return null;
+            totalNode.textContent = semesterOverride !== null ? String(semesterOverride) : '—';
+            return semesterOverride !== null
+                ? { points: null, grade: semesterOverride, display: String(semesterOverride) }
+                : null;
         }
 
         const points = Math.round(
@@ -517,7 +542,11 @@
             finalGrade = paPoints < 60 ? 2 : pointsToGrade(finalPoints);
         }
 
-        totalNode.textContent = formatNum(finalPoints, 1) + ' → ' + finalGrade;
+        if (semesterOverride !== null) {
+            totalNode.textContent = String(semesterOverride);
+        } else {
+            totalNode.textContent = formatNum(finalPoints, 1) + ' → ' + finalGrade;
+        }
         return { points: points, grade: periodGrade, display: formatNum(points, 1) + ' → ' + periodGrade };
     }
     runCalculate = calculate;
@@ -556,6 +585,9 @@
         });
         if (paModalSelect) {
             paModalSelect.value = row.getAttribute('data-pa-points') || '';
+        }
+        if (semesterMarksInput) {
+            semesterMarksInput.value = row.getAttribute('data-semester-marks') || '';
         }
         if (statusNode) {
             statusNode.textContent = '';
@@ -597,6 +629,12 @@
             calculate();
         });
     });
+    if (semesterMarksInput) {
+        semesterMarksInput.addEventListener('input', () => {
+            filterMarksInput(semesterMarksInput);
+            calculate();
+        });
+    }
 
     modal.querySelectorAll(
         '[data-manual-brs-field="absent"], [data-manual-brs-field="late"], [data-manual-brs-field="activity"]'
@@ -662,6 +700,10 @@
                 activeRow.setAttribute('data-s2-activity', String(s2.activity));
                 activeRow.setAttribute('data-points', calc.points != null ? String(calc.points) : '');
                 activeRow.setAttribute('data-grade', calc.grade != null ? String(calc.grade) : '');
+                activeRow.setAttribute(
+                    'data-semester-marks',
+                    semesterMarksInput ? String(semesterMarksInput.value || '') : ''
+                );
                 updateRowSemester(activeRow, data);
             }
             if (statusNode) {

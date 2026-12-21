@@ -90,7 +90,7 @@ function ensure_organization_schema(PDO $pdo): void
  * и связанных ensure (composites, subgroups, manual_brs и т.д.),
  * иначе на уже обновлённых серверах миграции не выполнятся.
  */
-const SCHEMA_MIGRATION_VERSION = 2;
+const SCHEMA_MIGRATION_VERSION = 4;
 
 const SCHEMA_MIGRATION_SETTING_KEY = 'schema_migration_version';
 

@@ -590,6 +590,50 @@ function manual_brs_semester_total(
     return $result;
 }
 
+/**
+ * Итог по «Отметкам по семестрам»: пусто → null (считать как раньше).
+ * Любая 2 → 2, иначе среднее с математическим округлением.
+ */
+function manual_brs_grade_from_semester_marks(string $raw): ?int
+{
+    $marks = manual_brs_parse_marks($raw);
+    if ($marks === []) {
+        return null;
+    }
+    if (in_array(2, $marks, true)) {
+        return 2;
+    }
+    $grade = (int) round(array_sum($marks) / count($marks));
+
+    return max(2, min(5, $grade));
+}
+
+/** Если в поле есть отметки — подменить итог семестра. */
+function manual_brs_apply_semester_marks(array $sem, ?string $raw, bool $isPass = false): array
+{
+    $grade = manual_brs_grade_from_semester_marks((string) ($raw ?? ''));
+    if ($grade === null) {
+        return $sem;
+    }
+
+    $sem['grade'] = $grade;
+    $sem['points'] = null;
+    $sem['brs_grade'] = $grade;
+    $isPass = $isPass || !empty($sem['is_pass']);
+    $sem['is_pass'] = $isPass;
+    if ($isPass) {
+        $passLabel = function_exists('pass_fail_label_from_grade')
+            ? pass_fail_label_from_grade((float) $grade)
+            : ($grade >= 3 ? 'Зачтено' : 'Не зачтено');
+        $sem['display'] = (string) $passLabel;
+    } else {
+        $sem['display'] = (string) $grade;
+    }
+    $sem['html'] = manual_brs_render_semester_html($grade, null, $isPass);
+
+    return $sem;
+}
+
 function manual_brs_period_display(?float $points, ?int $grade): string
 {
     if ($points === null || $grade === null) {

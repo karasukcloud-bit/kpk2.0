@@ -153,6 +153,7 @@ function manual_brs_ensure_entry_stages_schema(PDO $pdo): void
         'stage2_activity_count' => 'SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER stage2_late_count',
         // TEMPORARY: быстрая оценка за КН без формы — удалить колонку при откате
         'stage1_quick_grade' => 'TINYINT UNSIGNED NULL AFTER stage2_activity_count',
+        'semester_marks' => 'TEXT NULL AFTER stage1_quick_grade',
     ];
 
     foreach ($columns as $name => $definition) {

@@ -84,6 +84,7 @@ function manual_brs_update_lessons_total(int $sheetId, int $lessonsTotal): array
                 'stage2_absent_count' => $stages[2]['absent_count'],
                 'stage2_late_count' => $stages[2]['late_count'],
                 'stage2_activity_count' => $stages[2]['activity_count'],
+                'semester_marks' => (string) ($entry['semester_marks'] ?? ''),
             ],
             $lessonsTotal
         );
@@ -320,6 +321,16 @@ function manual_brs_save_entry(
 
     $calc = manual_brs_combine_semester_halves($stages, $lessonsTotal, $preserveQuick);
 
+    if (array_key_exists('semester_marks', $input)) {
+        $semesterMarks = manual_brs_marks_to_input(
+            manual_brs_parse_marks((string) $input['semester_marks'])
+        );
+    } else {
+        $semesterMarks = $existing !== null
+            ? manual_brs_marks_to_input(manual_brs_parse_marks((string) ($existing['semester_marks'] ?? '')))
+            : '';
+    }
+
     $currentStorage = manual_brs_marks_to_storage($calc['current_marks']);
     $controlStorage = manual_brs_marks_to_storage($calc['control_marks']);
     $s1Current = manual_brs_marks_to_storage($stages[1]['current_marks']);
@@ -337,7 +348,7 @@ function manual_brs_save_entry(
                  stage2_absent_count = ?, stage2_late_count = ?, stage2_activity_count = ?,
                  absent_count = ?, late_count = ?, activity_count = ?,
                  current_avg = ?, control_avg = ?, points = ?, grade = ?,
-                 stage1_quick_grade = ?
+                 stage1_quick_grade = ?, semester_marks = ?
              WHERE id = ?'
         );
         $stmt->execute([
@@ -361,6 +372,7 @@ function manual_brs_save_entry(
             $calc['points'],
             $calc['grade'],
             $preserveQuick,
+            $semesterMarks,
             (int) $existing['id'],
         ]);
     } else {
@@ -372,8 +384,8 @@ function manual_brs_save_entry(
               stage2_current_marks, stage2_control_marks,
               stage2_absent_count, stage2_late_count, stage2_activity_count,
               absent_count, late_count, activity_count,
-              current_avg, control_avg, points, grade, stage1_quick_grade)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+              current_avg, control_avg, points, grade, stage1_quick_grade, semester_marks)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $sheetId,
@@ -398,6 +410,7 @@ function manual_brs_save_entry(
             $calc['points'],
             $calc['grade'],
             $preserveQuick,
+            $semesterMarks,
         ]);
     }
 
@@ -488,7 +501,7 @@ function manual_brs_save_stage1_quick_grade(
     if ($grade === null || $grade === '') {
         if ($existing) {
             $stages = manual_brs_entry_stages($existing);
-            $hasOtherData = false;
+            $hasOtherData = manual_brs_parse_marks((string) ($existing['semester_marks'] ?? '')) !== [];
             foreach ([1, 2] as $stageNo) {
                 $st = $stages[$stageNo];
                 if (trim((string) ($st['current_input'] ?? '')) !== ''
@@ -666,6 +679,9 @@ function manual_brs_load_period_grades_map(string $academicYear, int $period, ar
             'points' => $points,
             'grade' => $grade,
             'display' => manual_brs_period_display($points, $grade),
+            'semester_marks' => manual_brs_marks_to_input(
+                manual_brs_parse_marks((string) ($row['semester_marks'] ?? ''))
+            ),
         ];
     }
 
@@ -811,6 +827,10 @@ function manual_brs_resolve_from_batch(int $curriculumItemId, int $studentId, ar
                 null,
                 $childPa
             );
+            $childSem = manual_brs_apply_semester_marks(
+                $childSem,
+                (string) ($ctx['calc'][$childId][$studentId]['semester_marks'] ?? '')
+            );
             if ($childSem['grade'] !== null) {
                 $partGrades[] = (int) $childSem['grade'];
             }
@@ -842,11 +862,17 @@ function manual_brs_resolve_from_batch(int $curriculumItemId, int $studentId, ar
     $points = $ctx['calc'][$curriculumItemId][$studentId]['points'] ?? null;
     $isPass = manual_brs_item_is_pass($curriculumItemId, $item, $modeSem);
 
-    return manual_brs_semester_total(
+    $sem = manual_brs_semester_total(
         $points !== null ? (float) $points : null,
         null,
         $parentPa,
         null,
+        $isPass
+    );
+
+    return manual_brs_apply_semester_marks(
+        $sem,
+        (string) ($ctx['calc'][$curriculumItemId][$studentId]['semester_marks'] ?? ''),
         $isPass
     );
 }
@@ -865,6 +891,7 @@ function manual_brs_points_for_periods(
             'points' => null,
             'grade' => null,
             'display' => '',
+            'semester_marks' => '',
         ];
     }
 
@@ -1181,6 +1208,10 @@ function manual_brs_resolve_semester_grade(
                 null,
                 $childPa
             );
+            $childSem = manual_brs_apply_semester_marks(
+                $childSem,
+                (string) ($periodData[$periodId]['semester_marks'] ?? '')
+            );
             if ($childSem['grade'] !== null) {
                 $partGrades[] = (int) $childSem['grade'];
             }
@@ -1207,11 +1238,17 @@ function manual_brs_resolve_semester_grade(
 
     $periodData = manual_brs_points_for_periods($academicYear, $curriculumItemId, $studentId, $periods);
 
-    return manual_brs_semester_total(
+    $sem = manual_brs_semester_total(
         $periodData[$periodId]['points'] ?? null,
         null,
         $parentPa,
         null,
+        $isPass
+    );
+
+    return manual_brs_apply_semester_marks(
+        $sem,
+        (string) ($periodData[$periodId]['semester_marks'] ?? ''),
         $isPass
     );
 }
@@ -1269,6 +1306,7 @@ function manual_brs_build_student_rows(
                 'late_count' => 0,
                 'activity_count' => 0,
                 'stages' => manual_brs_entry_stages(null),
+                'semester_marks_input' => '',
                 'attestation_only' => true,
                 'hide_pa' => !$hasPa,
             ];
@@ -1308,6 +1346,10 @@ function manual_brs_build_student_rows(
             $brs,
             $isPass
         );
+        $semesterMarksInput = $entry
+            ? manual_brs_marks_to_input(manual_brs_parse_marks((string) ($entry['semester_marks'] ?? '')))
+            : '';
+        $sem = manual_brs_apply_semester_marks($sem, $semesterMarksInput, $isPass);
 
         $quickGrade = null;
         if ($entry && isset($entry['stage1_quick_grade']) && $entry['stage1_quick_grade'] !== null && $entry['stage1_quick_grade'] !== '') {
@@ -1348,6 +1390,7 @@ function manual_brs_build_student_rows(
             'late_count' => $entry ? (int) $entry['late_count'] : 0,
             'activity_count' => $entry ? (int) $entry['activity_count'] : 0,
             'stages' => $stages,
+            'semester_marks_input' => $semesterMarksInput,
             'attestation_only' => false,
             'hide_pa' => !$hasPa,
         ];

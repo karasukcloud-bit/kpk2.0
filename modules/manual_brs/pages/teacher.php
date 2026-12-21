@@ -277,6 +277,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                                 manual_brs_item_is_pass($itemId, $assignment)
                             );
                         }
+                        $sem = manual_brs_apply_semester_marks(
+                            $sem,
+                            (string) (($result['entry']['semester_marks'] ?? '') ?: ($_POST['semester_marks'] ?? '')),
+                            manual_brs_item_is_pass($itemId, $assignment)
+                        );
                         if ($isAjaxPost) {
                             $quickForStatus = $result['stage1_quick_grade'] ?? null;
                             $stageStatus = manual_brs_stages_status_from_calc(
@@ -342,11 +347,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $assignment !== null && $sheet !== 
                     $periodPoints = isset($result['calc']['points'])
                         ? (float) $result['calc']['points']
                         : null;
-                    $sem = manual_brs_semester_total(
-                        $periodPoints,
-                        null,
-                        $paPoints,
-                        null,
+                    $sem = manual_brs_resolve_semester_grade(
+                        $academicYear,
+                        $semester,
+                        $itemId,
+                        $studentId
+                    );
+                    if (($sem['display'] ?? '') === '' && $periodPoints !== null) {
+                        $sem = manual_brs_semester_total(
+                            $periodPoints,
+                            null,
+                            $paPoints,
+                            null,
+                            manual_brs_item_is_pass($itemId, $assignment)
+                        );
+                    }
+                    $quickEntry = $result['entry'] ?? manual_brs_get_entry((int) $sheet['id'], $studentId);
+                    $sem = manual_brs_apply_semester_marks(
+                        $sem,
+                        (string) ($quickEntry['semester_marks'] ?? ''),
                         manual_brs_item_is_pass($itemId, $assignment)
                     );
                     if ($isAjaxPost) {
@@ -692,6 +711,7 @@ require __DIR__ . '/../../../includes/header.php';
                                     data-stage1-filled="<?= !empty($row['stage1_filled']) ? '1' : '0' ?>"
                                     data-stage2-filled="<?= !empty($row['stage2_filled']) ? '1' : '0' ?>"
                                     data-semester-display="<?= e($row['semester_display']) ?>"
+                                    data-semester-marks="<?= e((string) ($row['semester_marks_input'] ?? '')) ?>"
                                 >
                                     <td><?= $index + 1 ?></td>
                                     <td><strong><?= e($st['full_name']) ?></strong></td>
@@ -881,6 +901,15 @@ require __DIR__ . '/../../../includes/header.php';
                         </section>
                     </div>
 
+                    <div class="form__group">
+                        <label for="mbrs_semester_marks">Отметки по семестрам</label>
+                        <input type="text" id="mbrs_semester_marks" name="semester_marks"
+                               data-manual-brs-semester-marks
+                               placeholder="543" inputmode="numeric" pattern="[2-5]*" autocomplete="off">
+                        <p class="form__hint">Только 2–5. Если поле заполнено, итог семестра = среднее этих отметок (округление до целого). Любая 2 → итог 2. Пустое поле — итог как раньше.</p>
+                        <p class="form__hint">Итог: <strong data-manual-brs-semester-marks-avg>—</strong></p>
+                    </div>
+
                     <div class="manual-brs-result" data-manual-brs-preview>
                         <div>Итог за семестр (оба этапа): <strong data-manual-brs-total>—</strong></div>
                         <div class="text-muted">
@@ -923,7 +952,7 @@ require __DIR__ . '/../../../includes/header.php';
             'currentPeriod' => $period,
         ], JSON_UNESCAPED_UNICODE) ?>;
         </script>
-        <script src="<?= e(manual_brs_asset_url('manual_brs.js', $basePath)) ?>?v=20260315stages"></script>
+        <script src="<?= e(manual_brs_asset_url('manual_brs.js', $basePath)) ?>?v=20261221semmarks"></script>
 
     <?php elseif ($selectedGroup !== null && $selectedParent !== null): ?>
         <section class="panel">
