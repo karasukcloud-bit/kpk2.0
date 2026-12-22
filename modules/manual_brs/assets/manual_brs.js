@@ -825,4 +825,25 @@
             }
         });
     });
+
+    const fillPrintValues = () => {
+        document.querySelectorAll('.manual-brs-print-value').forEach((el) => el.remove());
+        document.querySelectorAll('.manual-brs-pa-select, .manual-brs-pa-input').forEach((field) => {
+            const span = document.createElement('span');
+            span.className = 'manual-brs-print-value';
+            const raw = field.tagName === 'SELECT'
+                ? (field.value || '')
+                : String(field.value || '').trim();
+            span.textContent = raw !== '' ? raw : '—';
+            field.insertAdjacentElement('afterend', span);
+        });
+    };
+
+    document.querySelectorAll('[data-manual-brs-print]').forEach((button) => {
+        button.addEventListener('click', () => window.print());
+    });
+    window.addEventListener('beforeprint', fillPrintValues);
+    window.addEventListener('afterprint', () => {
+        document.querySelectorAll('.manual-brs-print-value').forEach((el) => el.remove());
+    });
 })();

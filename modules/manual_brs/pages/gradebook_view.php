@@ -15,6 +15,7 @@ require_once __DIR__ . '/../../../includes/curriculum.php';
 require_once __DIR__ . '/../../../includes/gradebook_composites.php';
 require_once __DIR__ . '/../../../includes/gradebook_composite_ui.php';
 require_once __DIR__ . '/../../../includes/individual_schedule.php';
+require_once __DIR__ . '/../../../includes/session_transfer.php';
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../includes/gradebook.php';
 
@@ -80,14 +81,18 @@ $orgName = '';
 $compositeMap = [];
 
 $igoIds = [];
+$transferIds = [];
 $canToggleIgo = false;
+$canToggleTransfer = false;
 if ($group !== null) {
     $students = get_students_by_group($groupId);
     $subjects = get_group_curriculum_subjects($groupId, $year, $semester);
     $grades = manual_brs_get_gradebook_grades($groupId, $year, $semester);
     $igoIds = get_group_individual_schedule_ids($groupId, $year, $semester);
+    $transferIds = get_group_session_transfer_ids($groupId, $year, $semester);
     $canToggleIgo = can_manage_individual_schedule();
-    $summary = build_gradebook_summary($students, $subjects, $grades, $igoIds);
+    $canToggleTransfer = can_manage_session_transfer();
+    $summary = build_gradebook_summary($students, $subjects, $grades, $igoIds, $transferIds);
     $studentLists = manual_brs_build_gradebook_student_lists(
         $groupId,
         $year,
@@ -323,6 +328,7 @@ require __DIR__ . '/../../../includes/header.php';
                     class="table-wrap"
                     data-igo-root
                     data-igo-url="<?= e(app_base_path()) ?>deputy/individual_schedule_toggle.php"
+                    data-transfer-url="<?= e(app_base_path()) ?>deputy/session_transfer_toggle.php"
                     data-csrf="<?= e(csrf_token()) ?>"
                 >
                     <table class="table gradebook-table gradebook-table--readonly">
@@ -340,6 +346,7 @@ require __DIR__ . '/../../../includes/header.php';
                             $studentId = (int) $student['id'];
                             $studentGrades = $grades[$studentId] ?? [];
                             $isIgo = isset($igoIds[$studentId]);
+                            $isTransfer = isset($transferIds[$studentId]);
                             $hasTwo = false;
                             foreach ($studentGrades as $g) {
                                 if ((int) $g === 2) {
@@ -351,23 +358,26 @@ require __DIR__ . '/../../../includes/header.php';
                             if ($hasTwo) {
                                 $rowClasses[] = 'gradebook-row--has-two';
                             }
-                            if ($isIgo) {
+                            if ($isTransfer) {
+                                $rowClasses[] = 'gradebook-row--transfer';
+                            } elseif ($isIgo) {
                                 $rowClasses[] = 'gradebook-row--igo';
                             }
                             ?>
                             <tr<?= $rowClasses !== [] ? ' class="' . e(implode(' ', $rowClasses)) . '"' : '' ?>>
-                                <?php render_gradebook_igo_student_cell($student, $isIgo, $canToggleIgo, $year, $semester); ?>
+                                <?php render_gradebook_igo_student_cell($student, $isIgo, $canToggleIgo, $year, $semester, $isTransfer, $canToggleTransfer); ?>
                                 <?php foreach ($subjects as $subject): ?>
                                 <?php
                                 $itemId = (int) $subject['curriculum_item_id'];
                                 $value = $studentGrades[$itemId] ?? null;
                                 $cellPass = curriculum_item_is_pass_mode($subject, $semester);
                                 $isTwo = $value !== null && (int) $value === 2;
+                                $emptySkip = $value === null && ($isIgo || $isTransfer);
                                 ?>
-                                <td class="gradebook-table__cell gradebook-table__grade-cell<?= $isTwo ? ' gradebook-grade--two' : '' ?><?= $value === null && $isIgo ? ' gradebook-grade--igo' : '' ?>">
+                                <td class="gradebook-table__cell gradebook-table__grade-cell<?= $isTwo ? ' gradebook-grade--two' : '' ?><?= $emptySkip ? ($isTransfer ? ' gradebook-grade--transfer' : ' gradebook-grade--igo') : '' ?>">
                                     <?= $value !== null
                                         ? e(format_gradebook_cell_grade($value, $cellPass))
-                                        : e(gradebook_empty_cell_label($isIgo)) ?>
+                                        : e(gradebook_empty_cell_label($isIgo, $isTransfer)) ?>
                                 </td>
                                 <?php endforeach; ?>
                             </tr>

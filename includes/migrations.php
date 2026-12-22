@@ -90,7 +90,7 @@ function ensure_organization_schema(PDO $pdo): void
  * и связанных ensure (composites, subgroups, manual_brs и т.д.),
  * иначе на уже обновлённых серверах миграции не выполнятся.
  */
-const SCHEMA_MIGRATION_VERSION = 5;
+const SCHEMA_MIGRATION_VERSION = 6;
 
 const SCHEMA_MIGRATION_SETTING_KEY = 'schema_migration_version';
 
@@ -145,6 +145,8 @@ function run_migrations(PDO $pdo): void
     ensure_students_schema($pdo);
     require_once __DIR__ . '/individual_schedule.php';
     ensure_student_individual_schedules_schema($pdo);
+    require_once __DIR__ . '/session_transfer.php';
+    ensure_student_session_transfers_schema($pdo);
     ensure_gradebook_schema($pdo);
     ensure_attendance_schema($pdo);
     ensure_journal_schema($pdo);

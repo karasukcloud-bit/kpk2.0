@@ -62,10 +62,12 @@ function get_all_manual_brs_academic_debts(): array
 
             $batchCtx = manual_brs_build_grade_batch_context($year, $semester, $subjects);
             $grades = manual_brs_get_gradebook_grades($groupId, $year, $semester, $batchCtx);
+            require_once __DIR__ . '/../../../includes/session_transfer.php';
+            $transferIds = get_group_session_transfer_ids($groupId, $year, $semester);
             $failingByStudent = [];
             foreach ($students as $student) {
                 $studentId = (int) $student['id'];
-                if (isset($excluded[$studentId])) {
+                if (isset($excluded[$studentId]) || isset($transferIds[$studentId])) {
                     continue;
                 }
 

@@ -327,8 +327,12 @@ function build_group_report_academic(array $students, ?int $groupId): array
         $grades = $subjects !== []
             ? get_gradebook_grades_from_journal($groupId, $year, $semester)
             : [];
-        $lists = build_gradebook_student_lists($students, $subjects, $grades);
-        $summary = build_gradebook_summary($students, $subjects, $grades);
+        require_once __DIR__ . '/individual_schedule.php';
+        require_once __DIR__ . '/session_transfer.php';
+        $igoIds = get_group_individual_schedule_ids((int) $groupId, $year, $semester);
+        $transferIds = get_group_session_transfer_ids((int) $groupId, $year, $semester);
+        $lists = build_gradebook_student_lists($students, $subjects, $grades, $igoIds, $transferIds);
+        $summary = build_gradebook_summary($students, $subjects, $grades, $igoIds, $transferIds);
 
         $result['absolute_percent'] = (int) ($summary['assessed_students'] ?? 0) > 0
             ? (float) $summary['absolute_percent']

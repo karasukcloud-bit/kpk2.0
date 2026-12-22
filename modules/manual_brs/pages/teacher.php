@@ -528,10 +528,10 @@ $currentTeacherTab = 'manual_brs';
 require __DIR__ . '/../../../includes/header.php';
 ?>
 
-<link rel="stylesheet" href="<?= e(manual_brs_asset_url('manual_brs.css', $basePath)) ?>?v=20260315stages">
+<link rel="stylesheet" href="<?= e(manual_brs_asset_url('manual_brs.css', $basePath)) ?>?v=20261222print">
 
-<div class="dashboard dashboard--wide">
-    <section class="panel">
+<div class="dashboard dashboard--wide<?= ($assignment !== null && $sheet !== null) ? ' manual-brs-sheet-print' : '' ?>">
+    <section class="panel manual-brs-no-print">
         <div class="panel__header">
             <div>
                 <h1>Ручное выставление БРС</h1>
@@ -544,13 +544,13 @@ require __DIR__ . '/../../../includes/header.php';
     </section>
 
     <?php if ($error): ?>
-        <div class="alert alert--error"><?= e($error) ?></div>
+        <div class="alert alert--error manual-brs-no-print"><?= e($error) ?></div>
     <?php endif; ?>
     <?php if ($success): ?>
-        <div class="alert alert--success"><?= e($success) ?></div>
+        <div class="alert alert--success manual-brs-no-print"><?= e($success) ?></div>
     <?php endif; ?>
 
-    <section class="panel">
+    <section class="panel manual-brs-no-print">
         <form method="get" class="form form--inline manual-brs-period-bar">
             <?php if ($groupId > 0): ?>
                 <input type="hidden" name="group_id" value="<?= $groupId ?>">
@@ -588,7 +588,7 @@ require __DIR__ . '/../../../includes/header.php';
                         <?php endif; ?>
                     </p>
                 </div>
-                <div class="panel__header-actions">
+                <div class="panel__header-actions manual-brs-no-print">
                     <?php
                     $backParentId = (int) ($assignment['parent_item_id'] ?? 0);
                     if ($backParentId <= 0 && $isAttestationOnly) {
@@ -598,18 +598,24 @@ require __DIR__ . '/../../../includes/header.php';
                         ? $url(['group_id' => $groupId, 'parent_id' => $backParentId, 'period' => $period])
                         : $url(['group_id' => $groupId, 'period' => $period]);
                     ?>
+                    <?php if ($students !== [] && !$manualBrsSubgroupBlocked): ?>
+                    <button type="button" class="btn btn--primary btn--sm" data-manual-brs-print>Печать</button>
+                    <?php endif; ?>
                     <a href="<?= e($backSubjectsHref) ?>" class="btn btn--ghost btn--sm">
                         ← <?= $backParentId > 0 && !$isAttestationOnly ? 'К разделам' : 'К предметам' ?>
                     </a>
                 </div>
             </div>
+            <?php if (!$isAttestationOnly): ?>
+            <p class="manual-brs-print-lessons">Занятий в периоде: <?= (int) $sheet['lessons_total'] ?></p>
+            <?php endif; ?>
 
             <?php if ($manualBrsSubgroupBlocked): ?>
-                <p class="alert alert--error">
+                <p class="alert alert--error manual-brs-no-print">
                     У предмета настроены подгруппы, но вы в них не назначены. Выставлять оценки нельзя.
                 </p>
             <?php elseif ($manualBrsSubgroup !== null): ?>
-                <p class="text-muted">
+                <p class="text-muted manual-brs-no-print">
                     Показаны только студенты вашей подгруппы (<?= count($students) ?>).
                     <a href="subgroup_roster.php?item_id=<?= (int) $itemId ?>&group_id=<?= (int) $groupId ?>&from=manual_brs">
                         Состав подгруппы
@@ -617,12 +623,12 @@ require __DIR__ . '/../../../includes/header.php';
                 </p>
             <?php endif; ?>
             <?php if ($isAttestationOnly): ?>
-                <p class="text-muted">
+                <p class="text-muted manual-brs-no-print">
                     Составная дисциплина: баллы БРС — в разделах; здесь выставляется только ПА (баллы 0–100).
                     Итог = агрегация разделов (любая 2 → 2) и ПА; при ПА &lt; 60 — итог 2.
                 </p>
             <?php elseif ($isJournalPart && !$showPa): ?>
-                <p class="text-muted">
+                <p class="text-muted manual-brs-no-print">
                     Раздел составной дисциплины. ПА выставляется по родителю
                     <?php if (!empty($assignment['parent_subject_name'])): ?>
                         «<?= e((string) $assignment['parent_subject_name']) ?>»
@@ -630,14 +636,14 @@ require __DIR__ . '/../../../includes/header.php';
                     (либо задайте форму ПА разделу в учебном плане).
                 </p>
             <?php elseif ($isJournalPart && $showPa): ?>
-                <p class="text-muted">
+                <p class="text-muted manual-brs-no-print">
                     Раздел с собственной промежуточной аттестацией
                     (<?= e(curriculum_attestation_form_label((string) ($assignment['attestation_form'] ?? ''))) ?>).
                 </p>
             <?php endif; ?>
 
             <?php if (!$isAttestationOnly): ?>
-            <form method="post" class="form form--inline manual-brs-lessons-form" data-manual-brs-lessons-form>
+            <form method="post" class="form form--inline manual-brs-lessons-form manual-brs-no-print" data-manual-brs-lessons-form>
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="save_lessons_total">
                 <input type="hidden" name="ajax" value="1">
@@ -778,7 +784,7 @@ require __DIR__ . '/../../../includes/header.php';
                         </tbody>
                     </table>
                 </div>
-                <p class="text-muted">
+                <p class="text-muted manual-brs-no-print">
                     Нажмите на строку студента, чтобы заполнить два этапа семестра.
                     Колонка «КН» — временно: оценка за контрольную неделю без формы (баллы = среднее диапазона шкалы).
                     Если поля 1 периода пустые, итог = среднее быстрой КН и баллов 2 периода;
@@ -803,7 +809,7 @@ require __DIR__ . '/../../../includes/header.php';
                     <div class="manual-brs-stages">
                         <section class="manual-brs-stage" data-manual-brs-stage-block="1">
                             <h3 class="manual-brs-stage__title">
-                                1 период (Контрольная неделя)
+                                1 часть семестра
                                 <span class="manual-brs-stage__badge" data-manual-brs-stage-badge="1">не заполнено</span>
                             </h3>
                             <div class="form__group">
@@ -844,7 +850,7 @@ require __DIR__ . '/../../../includes/header.php';
 
                         <section class="manual-brs-stage" data-manual-brs-stage-block="2">
                             <h3 class="manual-brs-stage__title">
-                                2 период (Семестр)
+                                2 часть семестра
                                 <span class="manual-brs-stage__badge" data-manual-brs-stage-badge="2">не заполнено</span>
                             </h3>
                             <div class="form__group">
@@ -952,7 +958,7 @@ require __DIR__ . '/../../../includes/header.php';
             'currentPeriod' => $period,
         ], JSON_UNESCAPED_UNICODE) ?>;
         </script>
-        <script src="<?= e(manual_brs_asset_url('manual_brs.js', $basePath)) ?>?v=20261221semmarks"></script>
+        <script src="<?= e(manual_brs_asset_url('manual_brs.js', $basePath)) ?>?v=20261222print"></script>
 
     <?php elseif ($selectedGroup !== null && $selectedParent !== null): ?>
         <section class="panel">

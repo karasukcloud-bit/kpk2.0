@@ -128,6 +128,7 @@ function build_app_shell(string $role, string $tab, string $appBase, int $curato
                     'title' => 'Документы',
                     'items' => [
                         ['tab' => 'igo', 'href' => $base . 'igo.php', 'icon' => 'igo', 'label' => 'ИГО'],
+                        ['tab' => 'session_transfer', 'href' => $base . 'session_transfer.php', 'icon' => 'session_transfer', 'label' => 'Перенос сессии'],
                         ['tab' => 'expelled', 'href' => $base . 'expelled.php', 'icon' => 'expelled', 'label' => 'Отчисленные'],
                         ['tab' => 'archive', 'href' => $base . 'archive.php', 'icon' => 'archive', 'label' => 'Архив'],
                         ['tab' => 'notifications', 'href' => $base . 'notifications.php', 'icon' => 'notify', 'label' => 'Уведомления'],

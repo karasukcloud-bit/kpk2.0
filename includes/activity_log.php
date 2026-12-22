@@ -51,6 +51,8 @@ function activity_log_action_options(): array
         'student.purge' => 'Безвозвратное удаление студента',
         'student.igo_enable' => 'Включение ИГО студента',
         'student.igo_disable' => 'Снятие ИГО студента',
+        'student.session_transfer_enable' => 'Включение переноса сессии',
+        'student.session_transfer_disable' => 'Снятие переноса сессии',
         'journal.lesson_add' => 'Добавление даты в журнал',
         'journal.lesson_update' => 'Изменение даты в журнале',
         'journal.lesson_delete' => 'Удаление даты из журнала',

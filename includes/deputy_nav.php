@@ -48,6 +48,10 @@ if (!empty($useAppShell) || !empty($useCuratorShell)) {
        class="admin-tabs__item<?= $currentDeputyTab === 'igo' ? ' admin-tabs__item--active' : '' ?>">
         ИГО
     </a>
+    <a href="session_transfer.php"
+       class="admin-tabs__item<?= $currentDeputyTab === 'session_transfer' ? ' admin-tabs__item--active' : '' ?>">
+        Перенос сессии
+    </a>
     <a href="expelled.php"
        class="admin-tabs__item<?= $currentDeputyTab === 'expelled' ? ' admin-tabs__item--active' : '' ?>">
         Отчисленные

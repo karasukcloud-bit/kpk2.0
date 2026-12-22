@@ -239,13 +239,18 @@ function manual_brs_build_gradebook_student_lists(
     require_once __DIR__ . '/data.php';
 
     require_once __DIR__ . '/../../../includes/individual_schedule.php';
+    require_once __DIR__ . '/../../../includes/session_transfer.php';
     $igoIds = get_group_individual_schedule_ids($groupId, $academicYear, $semester);
-    $lists = build_gradebook_student_lists($students, $subjects, $grades, $igoIds);
+    $transferIds = get_group_session_transfer_ids($groupId, $academicYear, $semester);
+    $lists = build_gradebook_student_lists($students, $subjects, $grades, $igoIds, $transferIds);
     $withTwos = [];
     $ctx = $batchContext ?? manual_brs_build_grade_batch_context($academicYear, $semester, $subjects);
 
     foreach ($students as $student) {
         $studentId = (int) $student['id'];
+        if (isset($transferIds[$studentId])) {
+            continue;
+        }
         $studentGrades = $grades[$studentId] ?? [];
         $twoSubjects = [];
         foreach ($subjects as $subject) {
@@ -340,7 +345,10 @@ function manual_brs_group_list_status(
         ];
     }
 
+    require_once __DIR__ . '/../../../includes/session_transfer.php';
     $igoIds = get_group_individual_schedule_ids($groupId, $academicYear, $semester);
+    $transferIds = get_group_session_transfer_ids($groupId, $academicYear, $semester);
+    $skipFillIds = $igoIds + $transferIds;
     foreach ($subjects as $subject) {
         $preId = (int) ($subject['curriculum_item_id'] ?? 0);
         if ($preId > 0) {
@@ -370,8 +378,8 @@ function manual_brs_group_list_status(
             }
         }
     }
-    $counts = gradebook_count_filled_expected($students, $subjects, $grades, $igoIds);
-    $gaps = manual_brs_composite_gap_flags_from_batch($students, $subjects, $batch, $igoIds);
+    $counts = gradebook_count_filled_expected($students, $subjects, $grades, $skipFillIds);
+    $gaps = manual_brs_composite_gap_flags_from_batch($students, $subjects, $batch, $skipFillIds);
 
     return [
         'complete' => $counts['filled'] === $counts['expected'],

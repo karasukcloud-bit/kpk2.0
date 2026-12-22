@@ -443,15 +443,21 @@ function render_gradebook_igo_student_cell(
     bool $isIgo,
     bool $canToggle,
     string $academicYear,
-    string $semester
+    string $semester,
+    bool $isTransfer = false,
+    bool $canToggleTransfer = false
 ): void {
     $studentId = (int) ($student['id'] ?? 0);
     $name = person_last_first_name((string) ($student['full_name'] ?? ''));
+    $sem = normalize_individual_schedule_semester($semester);
     ?>
     <td class="gradebook-table__student-col" data-igo-student="<?= $studentId ?>">
         <span class="gradebook-igo-name"><?= e($name) ?></span>
         <?php if ($isIgo): ?>
             <span class="badge badge--igo" title="Индивидуальный график обучения">ИГО</span>
+        <?php endif; ?>
+        <?php if ($isTransfer): ?>
+            <span class="badge badge--transfer" title="Перенос сессии">Перенос</span>
         <?php endif; ?>
         <?php if ($canToggle): ?>
             <button
@@ -460,16 +466,32 @@ function render_gradebook_igo_student_cell(
                 data-igo-toggle
                 data-student-id="<?= $studentId ?>"
                 data-year="<?= e($academicYear) ?>"
-                data-semester="<?= e(normalize_individual_schedule_semester($semester)) ?>"
+                data-semester="<?= e($sem) ?>"
                 data-enabled="<?= $isIgo ? '1' : '0' ?>"
                 title="<?= $isIgo ? 'Снять ИГО' : 'Включить ИГО' ?>"
             ><?= $isIgo ? 'Снять ИГО' : 'ИГО' ?></button>
+        <?php endif; ?>
+        <?php if ($canToggleTransfer): ?>
+            <button
+                type="button"
+                class="btn btn--ghost btn--sm gradebook-igo-toggle"
+                data-transfer-toggle
+                data-student-id="<?= $studentId ?>"
+                data-year="<?= e($academicYear) ?>"
+                data-semester="<?= e($sem) ?>"
+                data-enabled="<?= $isTransfer ? '1' : '0' ?>"
+                title="<?= $isTransfer ? 'Снять перенос сессии' : 'Перенос сессии' ?>"
+            ><?= $isTransfer ? 'Снять перенос' : 'Перенос' ?></button>
         <?php endif; ?>
     </td>
     <?php
 }
 
-function gradebook_empty_cell_label(bool $isIgo): string
+function gradebook_empty_cell_label(bool $isIgo, bool $isTransfer = false): string
 {
+    if ($isTransfer) {
+        return 'Перенос';
+    }
+
     return $isIgo ? 'ИГО' : '—';
 }

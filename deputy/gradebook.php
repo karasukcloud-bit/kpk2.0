@@ -10,6 +10,7 @@ require_once __DIR__ . '/../includes/grading.php';
 require_once __DIR__ . '/../includes/gradebook_composites.php';
 require_once __DIR__ . '/../includes/gradebook_composite_ui.php';
 require_once __DIR__ . '/../includes/individual_schedule.php';
+require_once __DIR__ . '/../includes/session_transfer.php';
 
 require_login();
 if (!can_use_deputy_panel()) {
@@ -33,9 +34,11 @@ $semester = $period['semester'];
 $subjects = get_group_curriculum_subjects($groupId, $year, $semester);
 $grades = get_gradebook_grades_from_journal($groupId, $year, $semester);
 $igoIds = get_group_individual_schedule_ids($groupId, $year, $semester);
+$transferIds = get_group_session_transfer_ids($groupId, $year, $semester);
 $canToggleIgo = can_manage_individual_schedule();
-$summary = build_gradebook_summary($students, $subjects, $grades, $igoIds);
-$studentLists = build_gradebook_student_lists($students, $subjects, $grades, $igoIds);
+$canToggleTransfer = can_manage_session_transfer();
+$summary = build_gradebook_summary($students, $subjects, $grades, $igoIds, $transferIds);
+$studentLists = build_gradebook_student_lists($students, $subjects, $grades, $igoIds, $transferIds);
 $compositeMap = build_gradebook_composite_fill_map(
     $students,
     $subjects,
@@ -94,6 +97,7 @@ require __DIR__ . '/../includes/header.php';
                 class="table-wrap"
                 data-igo-root
                 data-igo-url="<?= e(app_base_path()) ?>deputy/individual_schedule_toggle.php"
+                data-transfer-url="<?= e(app_base_path()) ?>deputy/session_transfer_toggle.php"
                 data-csrf="<?= e(csrf_token()) ?>"
             >
                 <table class="table gradebook-table gradebook-table--readonly">
@@ -110,19 +114,22 @@ require __DIR__ . '/../includes/header.php';
                         <?php
                         $studentId = (int) $student['id'];
                         $isIgo = isset($igoIds[$studentId]);
+                        $isTransfer = isset($transferIds[$studentId]);
+                        $rowClass = $isTransfer ? ' class="gradebook-row--transfer"' : ($isIgo ? ' class="gradebook-row--igo"' : '');
                         ?>
-                        <tr<?= $isIgo ? ' class="gradebook-row--igo"' : '' ?>>
-                            <?php render_gradebook_igo_student_cell($student, $isIgo, $canToggleIgo, $year, $semester); ?>
+                        <tr<?= $rowClass ?>>
+                            <?php render_gradebook_igo_student_cell($student, $isIgo, $canToggleIgo, $year, $semester, $isTransfer, $canToggleTransfer); ?>
                             <?php foreach ($subjects as $subject): ?>
                             <?php
                             $itemId = (int) $subject['curriculum_item_id'];
                             $value = $grades[$studentId][$itemId] ?? null;
                             $cellPass = curriculum_item_is_pass_mode($subject, $semester);
+                            $emptySkip = $value === null && ($isIgo || $isTransfer);
                             ?>
-                            <td class="gradebook-table__cell gradebook-table__grade-cell<?= $value === null && $isIgo ? ' gradebook-grade--igo' : '' ?>">
+                            <td class="gradebook-table__cell gradebook-table__grade-cell<?= $emptySkip ? ($isTransfer ? ' gradebook-grade--transfer' : ' gradebook-grade--igo') : '' ?>">
                                 <?= $value !== null
                                     ? e(format_gradebook_cell_grade($value, $cellPass))
-                                    : e(gradebook_empty_cell_label($isIgo)) ?>
+                                    : e(gradebook_empty_cell_label($isIgo, $isTransfer)) ?>
                             </td>
                             <?php endforeach; ?>
                         </tr>

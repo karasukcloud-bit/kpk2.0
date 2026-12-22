@@ -20,6 +20,7 @@ function build_gradebook_composite_fill_map(
     string $source = 'journal'
 ): array {
     require_once __DIR__ . '/individual_schedule.php';
+    require_once __DIR__ . '/session_transfer.php';
 
     $source = $source === 'manual_brs' ? 'manual_brs' : 'journal';
     $semester = $semester === '2' ? '2' : '1';
@@ -30,6 +31,7 @@ function build_gradebook_composite_fill_map(
     $groupId = (int) ($students[0]['group_id'] ?? 0);
     $igoIds = $groupId > 0
         ? get_group_individual_schedule_ids($groupId, $academicYear, $semester)
+            + get_group_session_transfer_ids($groupId, $academicYear, $semester)
         : [];
 
     return $source === 'manual_brs'

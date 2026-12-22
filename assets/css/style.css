@@ -4768,6 +4768,14 @@ body.modal-open {
     vertical-align: middle;
 }
 
+.badge--transfer {
+    background: #fef3c7;
+    color: #92400e;
+    text-transform: none;
+    letter-spacing: 0;
+    vertical-align: middle;
+}
+
 .gradebook-igo-name {
     margin-right: 0.25rem;
 }
@@ -4784,8 +4792,18 @@ body.modal-open {
     background: #f8fafc;
 }
 
+.gradebook-row--transfer .gradebook-table__student-col {
+    background: #fffbeb;
+}
+
 .gradebook-grade--igo {
     color: #1e3a8a;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.gradebook-grade--transfer {
+    color: #92400e;
     font-size: 0.8rem;
     font-weight: 600;
 }

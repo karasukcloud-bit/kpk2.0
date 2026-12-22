@@ -145,6 +145,11 @@
     text-align: center;
 }
 
+.manual-brs-print-lessons,
+.manual-brs-print-value {
+    display: none;
+}
+
 .manual-brs-semester-cell {
     text-align: center;
     vertical-align: middle;
@@ -336,5 +341,43 @@
     .manual-brs-highlight-twos .gradebook-row--has-two .gradebook-table__student-col {
         background: #ffebee !important;
         color: #b71c1c !important;
+    }
+
+    .manual-brs-sheet-print .manual-brs-print-lessons {
+        display: block !important;
+        margin: 0 0 0.6rem;
+        color: #333;
+    }
+
+    .manual-brs-sheet-print .table-wrap {
+        overflow: visible !important;
+    }
+
+    .manual-brs-sheet-print .manual-brs-table {
+        width: 100%;
+        border-collapse: collapse !important;
+    }
+
+    .manual-brs-sheet-print .manual-brs-table th,
+    .manual-brs-sheet-print .manual-brs-table td {
+        border: 1px solid #333 !important;
+        background: #fff !important;
+        padding: 0.3rem 0.4rem !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    .manual-brs-sheet-print .manual-brs-pa-select,
+    .manual-brs-sheet-print .manual-brs-pa-input {
+        display: none !important;
+    }
+
+    .manual-brs-sheet-print .manual-brs-print-value {
+        display: inline !important;
+    }
+
+    .manual-brs-sheet-print .modal,
+    .manual-brs-sheet-print .manual-brs-row {
+        cursor: default;
     }
 }

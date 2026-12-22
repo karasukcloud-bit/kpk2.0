@@ -6,6 +6,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/curriculum.php';
 require_once __DIR__ . '/students.php';
 require_once __DIR__ . '/individual_schedule.php';
+require_once __DIR__ . '/session_transfer.php';
 require_once __DIR__ . '/grading.php';
 
 const GRADE_VALUES = [2, 3, 4, 5];
@@ -373,7 +374,8 @@ function get_gradebook_completion_status(
 
     $grades = get_gradebook_grades_by_source($groupId, $academicYear, $semester, $source);
     $igoIds = get_group_individual_schedule_ids($groupId, $academicYear, $semester);
-    $counts = gradebook_count_filled_expected($students, $subjects, $grades, $igoIds);
+    $transferIds = get_group_session_transfer_ids($groupId, $academicYear, $semester);
+    $counts = gradebook_count_filled_expected($students, $subjects, $grades, $igoIds + $transferIds);
     $filled = $counts['filled'];
     $expected = $counts['expected'];
 
@@ -408,6 +410,7 @@ function get_group_gradebook_overview(
     $manualBrsBatch = null;
     $grades = [];
     $igoIds = get_group_individual_schedule_ids($groupId, $academicYear, $semester);
+    $transferIds = get_group_session_transfer_ids($groupId, $academicYear, $semester);
 
     if ($studentCount > 0 && $subjectCount > 0) {
         if ($source === 'manual_brs' && is_manual_brs_gradebook_active()) {
@@ -427,11 +430,11 @@ function get_group_gradebook_overview(
         }
     }
 
-    $counts = gradebook_count_filled_expected($students, $subjects, $grades, $igoIds);
+    $counts = gradebook_count_filled_expected($students, $subjects, $grades, $igoIds + $transferIds);
     $filled = $counts['filled'];
     $expected = $counts['expected'];
 
-    $summary = build_gradebook_summary($students, $subjects, $grades, $igoIds);
+    $summary = build_gradebook_summary($students, $subjects, $grades, $igoIds, $transferIds);
     if ($source === 'manual_brs' && is_manual_brs_gradebook_active()) {
         require_once __DIR__ . '/../modules/manual_brs/includes/gradebook.php';
         $lists = manual_brs_build_gradebook_student_lists(
@@ -444,7 +447,7 @@ function get_group_gradebook_overview(
             $manualBrsBatch
         );
     } else {
-        $lists = build_gradebook_student_lists($students, $subjects, $grades, $igoIds);
+        $lists = build_gradebook_student_lists($students, $subjects, $grades, $igoIds, $transferIds);
     }
 
     $structurallyEmpty = $studentCount === 0 || $subjectCount === 0;
@@ -523,6 +526,9 @@ function get_group_gradebook_year_overview(
     $igo1 = get_group_individual_schedule_ids($groupId, $academicYear, '1');
     $igo2 = get_group_individual_schedule_ids($groupId, $academicYear, '2');
     $igoIds = $igo1 + $igo2;
+    $transfer1 = get_group_session_transfer_ids($groupId, $academicYear, '1');
+    $transfer2 = get_group_session_transfer_ids($groupId, $academicYear, '2');
+    $transferIds = $transfer1 + $transfer2;
 
     if ($studentCount > 0 && $subjectCount > 0) {
         $grades1 = get_gradebook_grades_by_source($groupId, $academicYear, '1', $source);
@@ -536,16 +542,16 @@ function get_group_gradebook_year_overview(
         $grades,
         $subjects1,
         $subjects2,
-        $igo1,
-        $igo2
+        $igo1 + $transfer1,
+        $igo2 + $transfer2
     );
     $filled = $counts['filled'];
     $expected = $counts['expected'];
 
-    $summary = build_gradebook_summary($students, $subjects, $grades, $igoIds);
+    $summary = build_gradebook_summary($students, $subjects, $grades, $igoIds, $transferIds);
     $summary['expected_grades'] = $expected;
     $summary['filled_grades'] = $filled;
-    $lists = build_gradebook_student_lists($students, $subjects, $grades, $igoIds);
+    $lists = build_gradebook_student_lists($students, $subjects, $grades, $igoIds, $transferIds);
 
     $structurallyEmpty = $studentCount === 0 || $subjectCount === 0;
 
@@ -1019,12 +1025,13 @@ function gradebook_pdf_subject_th(string $name): string
     return $html;
 }
 
-function gradebook_pdf_grade_td(mixed $value, bool $isIgo = false): string
+function gradebook_pdf_grade_td(mixed $value, bool $isIgo = false, bool $isTransfer = false): string
 {
     if ($value === null || $value === '') {
-        $label = gradebook_empty_cell_label($isIgo);
+        $label = gradebook_empty_cell_label($isIgo, $isTransfer);
+        $cls = $isTransfer ? ' pdf-table__grade--igo' : ($isIgo ? ' pdf-table__grade--igo' : '');
 
-        return '<td class="pdf-table__grade' . ($isIgo ? ' pdf-table__grade--igo' : '') . '">'
+        return '<td class="pdf-table__grade' . $cls . '">'
             . e($label) . '</td>';
     }
 
@@ -1148,15 +1155,24 @@ function render_gradebook_sheet_header(
 
 /**
  * @param array<int, true> $igoIds
+ * @param array<int, true> $transferIds
  */
 function build_gradebook_summary(
     array $students,
     array $subjects,
     array $grades,
-    array $igoIds = []
+    array $igoIds = [],
+    array $transferIds = []
 ): array {
-    $totalStudents = count($students);
-    $counts = gradebook_count_filled_expected($students, $subjects, $grades, $igoIds);
+    $skipCount = 0;
+    foreach ($students as $student) {
+        $sid = (int) $student['id'];
+        if (isset($igoIds[$sid]) || isset($transferIds[$sid])) {
+            $skipCount++;
+        }
+    }
+    $totalStudents = max(0, count($students) - $skipCount);
+    $counts = gradebook_count_filled_expected($students, $subjects, $grades, $igoIds + $transferIds);
     $expectedGrades = $counts['expected'];
 
     $emptyMetrics = [
@@ -1165,7 +1181,7 @@ function build_gradebook_summary(
         'sou_percent' => 0.0,
     ];
 
-    if ($totalStudents === 0 || $subjects === []) {
+    if ($students === [] || $subjects === []) {
         return array_merge([
             'total_students' => $totalStudents,
             'assessed_students' => 0,
@@ -1193,6 +1209,8 @@ function build_gradebook_summary(
 
     foreach ($students as $student) {
         $studentId = (int) $student['id'];
+        $isTransfer = isset($transferIds[$studentId]);
+        $isIgo = isset($igoIds[$studentId]) && !$isTransfer;
         $studentGrades = $grades[$studentId] ?? [];
         $values = [];
         $twos = 0;
@@ -1206,18 +1224,35 @@ function build_gradebook_summary(
                 if ($grade === null) {
                     continue;
                 }
-                $values[] = $grade;
                 $filledGrades++;
+                if ($grade === 2) {
+                    $twos++;
+                }
+                if ($isIgo || $isTransfer) {
+                    continue;
+                }
+                $values[] = $grade;
                 $gradeSum += $grade;
                 if (isset($gradeCounts[$grade])) {
                     $gradeCounts[$grade]++;
                 }
-                if ($grade === 2) {
-                    $twos++;
-                } elseif ($grade === 3) {
+                if ($grade === 3) {
                     $threes++;
                 }
             }
+        }
+
+        // Перенос сессии: не входят в успеваемость и не считаются неуспевающими.
+        if ($isTransfer) {
+            continue;
+        }
+
+        // ИГО без «2» не входят в успеваемость; с «2» учитываются как неуспевающие.
+        if ($isIgo) {
+            if ($twos === 1) {
+                $oneTwoCount++;
+            }
+            continue;
         }
 
         // Абс./кач. успеваемость и связанные доли — только при полном наборе оценок.
@@ -1243,16 +1278,17 @@ function build_gradebook_summary(
         }
     }
 
-    $averageGrade = $filledGrades > 0 ? round($gradeSum / $filledGrades, 2) : 0.0;
-    // Степень обученности (СОУ) по всем выставленным оценкам.
-    $souPercent = $filledGrades > 0
+    $perfFilled = $gradeCounts[2] + $gradeCounts[3] + $gradeCounts[4] + $gradeCounts[5];
+    $averageGrade = $perfFilled > 0 ? round($gradeSum / $perfFilled, 2) : 0.0;
+    // Степень обученности (СОУ) по всем выставленным оценкам (без ИГО).
+    $souPercent = $perfFilled > 0
         ? round(
             (
                 $gradeCounts[5] * 100
                 + $gradeCounts[4] * 64
                 + $gradeCounts[3] * 36
                 + $gradeCounts[2] * 16
-            ) / $filledGrades,
+            ) / $perfFilled,
             1
         )
         : 0.0;
@@ -1269,8 +1305,8 @@ function build_gradebook_summary(
             'quality_percent' => 0.0,
             'one_two_count' => $oneTwoCount,
             'one_three_count' => $oneThreeCount,
-            'one_two_percent' => round($oneTwoCount / $totalStudents * 100, 1),
-            'one_three_percent' => round($oneThreeCount / $totalStudents * 100, 1),
+            'one_two_percent' => $totalStudents > 0 ? round($oneTwoCount / $totalStudents * 100, 1) : 0.0,
+            'one_three_percent' => $totalStudents > 0 ? round($oneThreeCount / $totalStudents * 100, 1) : 0.0,
             'grade_counts' => $gradeCounts,
             'average_grade' => $averageGrade,
             'sou_percent' => $souPercent,
@@ -1288,8 +1324,8 @@ function build_gradebook_summary(
         'quality_percent' => round($qualityCount / $assessedStudents * 100, 1),
         'one_two_count' => $oneTwoCount,
         'one_three_count' => $oneThreeCount,
-        'one_two_percent' => round($oneTwoCount / $totalStudents * 100, 1),
-        'one_three_percent' => round($oneThreeCount / $totalStudents * 100, 1),
+        'one_two_percent' => $totalStudents > 0 ? round($oneTwoCount / $totalStudents * 100, 1) : 0.0,
+        'one_three_percent' => $totalStudents > 0 ? round($oneThreeCount / $totalStudents * 100, 1) : 0.0,
         'grade_counts' => $gradeCounts,
         'average_grade' => $averageGrade,
         'sou_percent' => $souPercent,
@@ -1298,12 +1334,14 @@ function build_gradebook_summary(
 
 /**
  * @param array<int, true> $igoIds
+ * @param array<int, true> $transferIds
  */
 function build_gradebook_student_lists(
     array $students,
     array $subjects,
     array $grades,
-    array $igoIds = []
+    array $igoIds = [],
+    array $transferIds = []
 ): array {
     $withTwos = [];
     $onlyGood = [];
@@ -1313,6 +1351,11 @@ function build_gradebook_student_lists(
 
     foreach ($students as $student) {
         $studentId = (int) $student['id'];
+        $isTransfer = isset($transferIds[$studentId]);
+        $isIgo = isset($igoIds[$studentId]) && !$isTransfer;
+        if ($isTransfer) {
+            continue;
+        }
         $studentGrades = $grades[$studentId] ?? [];
         $values = [];
         $twoSubjects = [];
@@ -1341,6 +1384,10 @@ function build_gradebook_student_lists(
                 'full_name' => (string) $student['full_name'],
                 'subjects' => $twoSubjects,
             ];
+        }
+
+        if ($isIgo) {
+            continue;
         }
 
         if (!$fullyGraded) {

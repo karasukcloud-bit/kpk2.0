@@ -6,6 +6,8 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/students.php';
 require_once __DIR__ . '/../includes/gradebook.php';
 require_once __DIR__ . '/../includes/grading.php';
+require_once __DIR__ . '/../includes/individual_schedule.php';
+require_once __DIR__ . '/../includes/session_transfer.php';
 
 require_curator_panel();
 
@@ -19,8 +21,10 @@ $year = $period['academic_year'];
 $semester = $period['semester'];
 $subjects = $group ? get_group_curriculum_subjects($groupId, $year, $semester) : [];
 $grades = $group ? get_gradebook_grades_from_journal($groupId, $year, $semester) : [];
-$summary = build_gradebook_summary($students, $subjects, $grades);
-$studentLists = build_gradebook_student_lists($students, $subjects, $grades);
+$igoIds = $group ? get_group_individual_schedule_ids($groupId, $year, $semester) : [];
+$transferIds = $group ? get_group_session_transfer_ids($groupId, $year, $semester) : [];
+$summary = build_gradebook_summary($students, $subjects, $grades, $igoIds, $transferIds);
+$studentLists = build_gradebook_student_lists($students, $subjects, $grades, $igoIds, $transferIds);
 $gradingConfig = get_grading_config();
 $periodHint = gradebook_period_mismatch_hint($period);
 
