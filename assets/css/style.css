@@ -10946,3 +10946,7 @@ html.page-loader-on .page-loader {
 .pm-totals-grade--2 { color: #b42318; }
 .pm-totals-grade--empty { color: #98a2b3; font-weight: 400; }
 .pm-totals-select { width: 3.4rem; }
+
+.curator-journal-source { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1rem; }
+.curator-journal-subgroup { display: block; font-size: 0.75rem; color: #667085; font-weight: 400; }
+.curator-journal-period { margin: 0 0 0.75rem; }

@@ -498,6 +498,7 @@ function build_teacher_digital_report_pdf_html(
 ): string {
     $org = get_organization();
     $orgName = trim((string) ($org['name'] ?? ''));
+    $caption = str_replace(['Оценки', 'оценки'], ['Отметки', 'отметки'], $caption);
 
     $body = '';
     foreach ($rows as $index => $row) {
@@ -530,8 +531,8 @@ function build_teacher_digital_report_pdf_html(
 
     return '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
         body{font-family:DejaVu Sans,sans-serif;font-size:9px;color:#1f2937;margin:0}
-        h1{font-size:14px;margin:0 0 4px}
-        .meta{color:#64748b;margin:0 0 8px;font-size:8px}
+        h1{font-size:14px;margin:0 0 4px;text-align:center}
+        .meta{color:#64748b;margin:0 0 8px;font-size:8px;text-align:center}
         table{width:100%;border-collapse:collapse}
         th,td{border:1px solid #cbd5e1;padding:3px 4px;vertical-align:middle}
         th{background:#e2e8f0;font-size:8px;text-transform:uppercase}
@@ -545,7 +546,7 @@ function build_teacher_digital_report_pdf_html(
         . ($teacherName !== '' ? ' · Преподаватель: ' . e($teacherName) : '')
         . '.</p>'
         . '<table><thead><tr>'
-        . '<th>№</th><th>Группа</th><th>Предмет</th><th>Оценок</th>'
+        . '<th>№</th><th>Группа</th><th>Предмет</th><th>Отметок</th>'
         . '<th>«5»</th><th>«4»</th><th>«3»</th><th>«2»</th>'
         . '<th>Абс. усп.</th><th>Кач. усп.</th><th>Ср. балл</th>'
         . '</tr></thead><tbody>' . $body . $totalsRow . '</tbody></table></body></html>';
