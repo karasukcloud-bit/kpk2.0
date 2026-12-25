@@ -170,7 +170,7 @@ function build_gradebook_composite_fill_map_manual_brs(
         $parentMeta = get_curriculum_item_by_id($itemId)
             ?? ($batch['items'][$itemId] ?? $subject);
         $parentHasPa = function_exists('curriculum_item_has_attestation')
-            && curriculum_item_has_attestation($parentMeta);
+            && curriculum_item_has_attestation($parentMeta, $semester);
         foreach ($children as $child) {
             $childId = (int) $child['id'];
             $childMeta[] = [
@@ -178,7 +178,7 @@ function build_gradebook_composite_fill_map_manual_brs(
                 'subject_name' => (string) ($child['subject_name'] ?? 'Раздел'),
             ];
             $childHasPa = function_exists('curriculum_item_has_attestation')
-                && curriculum_item_has_attestation($child);
+                && curriculum_item_has_attestation($child, $semester);
             foreach ($students as $student) {
                 $studentId = (int) $student['id'];
                 $points = $batch['calc'][$childId][$studentId]['points'] ?? null;
@@ -187,6 +187,10 @@ function build_gradebook_composite_fill_map_manual_brs(
                     $points !== null ? (float) $points : null,
                     null,
                     $childPa
+                );
+                $childSem = manual_brs_apply_semester_marks(
+                    $childSem,
+                    (string) ($batch['calc'][$childId][$studentId]['semester_marks'] ?? '')
                 );
                 $partGradesByChild[$childId][$studentId] = $childSem['grade'] !== null
                     ? (int) $childSem['grade']
