@@ -1,11 +1,83 @@
 (function () {
     const PAGE_LOADER_KEY = 'kpk_page_loader';
-    const PAGE_LOADER_WATCHDOG_MS = 2500;
+    const PAGE_LOADER_PCT_KEY = 'kpk_page_loader_pct';
+    const PAGE_LOADER_WATCHDOG_MS = 120000;
     const HEAVY_PAGE_RE = /\/(glaz|summary|performance_indicators|rating|subject_performance|gradebook|grades|record_books?|manual_brs_gradebook|report|parent_reports|monthly_report|characteristics|activities|attendance|absence_rating|group_attendance|daily_attendance|all_students|stats|logs|students|teachers)\.php(?:$|\?)/i;
     const FILE_DOWNLOAD_RE = /(?:^|\/)(?:[^/?#]*(?:_export|_pdf|export_word)|[^/?#]*pdf)\.php(?:$|\?)/i;
     let pageLoaderWatchdog = 0;
+    let pageLoaderCreep = 0;
+    let pageLoaderPercent = 0;
+    let pageLoaderNavigating = false;
+
+    const readStoredLoaderPercent = () => {
+        try {
+            const value = Number(sessionStorage.getItem(PAGE_LOADER_PCT_KEY) || '0');
+            return Number.isFinite(value) ? value : 0;
+        } catch (e) {
+            return 0;
+        }
+    };
+
+    const renderPageLoaderPercent = (value) => {
+        pageLoaderPercent = Math.max(pageLoaderPercent, Math.min(100, Math.round(value)));
+        const label = document.querySelector('[data-page-loader-percent]');
+        const bar = document.querySelector('[data-page-loader-bar]');
+        const loader = document.getElementById('pageLoader');
+        if (label) {
+            label.textContent = pageLoaderPercent + '%';
+        }
+        if (bar) {
+            bar.style.width = pageLoaderPercent + '%';
+        }
+        if (loader) {
+            loader.setAttribute('aria-valuenow', String(pageLoaderPercent));
+        }
+        try {
+            sessionStorage.setItem(PAGE_LOADER_PCT_KEY, String(pageLoaderPercent));
+        } catch (e) {
+            // ignore
+        }
+    };
+
+    const stopPageLoaderCreep = () => {
+        window.clearInterval(pageLoaderCreep);
+        pageLoaderCreep = 0;
+    };
+
+    const startPageLoaderCreep = (limit) => {
+        stopPageLoaderCreep();
+        pageLoaderCreep = window.setInterval(() => {
+            if (pageLoaderPercent >= limit) {
+                return;
+            }
+            const step = pageLoaderPercent < 45 ? 2 : 1;
+            renderPageLoaderPercent(Math.min(limit, pageLoaderPercent + step));
+        }, 160);
+    };
+
+    const hidePageLoader = () => {
+        window.clearTimeout(pageLoaderWatchdog);
+        pageLoaderWatchdog = 0;
+        stopPageLoaderCreep();
+        pageLoaderNavigating = false;
+        pageLoaderPercent = 0;
+        try {
+            sessionStorage.removeItem(PAGE_LOADER_KEY);
+            sessionStorage.removeItem(PAGE_LOADER_PCT_KEY);
+        } catch (e) {
+            // ignore
+        }
+        document.documentElement.classList.remove('page-loader-on');
+        const loader = document.getElementById('pageLoader');
+        if (loader) {
+            loader.setAttribute('aria-busy', 'false');
+            loader.setAttribute('aria-valuenow', '0');
+        }
+    };
 
     const showPageLoader = (message) => {
+        pageLoaderNavigating = false;
+        pageLoaderPercent = 0;
         try {
             sessionStorage.setItem(PAGE_LOADER_KEY, '1');
         } catch (e) {
@@ -16,26 +88,25 @@
         if (text && message) {
             text.textContent = message;
         }
+        const loader = document.getElementById('pageLoader');
+        if (loader) {
+            loader.setAttribute('aria-busy', 'true');
+        }
+        renderPageLoaderPercent(1);
+        startPageLoaderCreep(90);
         window.clearTimeout(pageLoaderWatchdog);
         pageLoaderWatchdog = window.setTimeout(() => {
-            hidePageLoader();
+            if (!pageLoaderNavigating) {
+                hidePageLoader();
+            }
         }, PAGE_LOADER_WATCHDOG_MS);
     };
 
-    const hidePageLoader = () => {
+    window.addEventListener('beforeunload', () => {
+        pageLoaderNavigating = true;
         window.clearTimeout(pageLoaderWatchdog);
         pageLoaderWatchdog = 0;
-        try {
-            sessionStorage.removeItem(PAGE_LOADER_KEY);
-        } catch (e) {
-            // ignore
-        }
-        document.documentElement.classList.remove('page-loader-on');
-        const loader = document.getElementById('pageLoader');
-        if (loader) {
-            loader.setAttribute('aria-busy', 'false');
-        }
-    };
+    });
 
     const shouldShowLoaderForUrl = (url) => HEAVY_PAGE_RE.test(url.pathname) && !FILE_DOWNLOAD_RE.test(url.pathname);
 
@@ -108,19 +179,59 @@
         }
     }, true);
 
-    window.addEventListener('pageshow', () => {
-        hidePageLoader();
+    const finishPageLoader = () => {
+        renderPageLoaderPercent(100);
+        window.setTimeout(hidePageLoader, 140);
+    };
+
+    const loaderWasRequested = () => {
+        if (document.documentElement.classList.contains('page-loader-on')) {
+            return true;
+        }
+        try {
+            return sessionStorage.getItem(PAGE_LOADER_KEY) === '1';
+        } catch (e) {
+            return false;
+        }
+    };
+
+    if (loaderWasRequested() || (document.body && document.body.dataset.pageLoaderAuto !== undefined)) {
+        document.documentElement.classList.add('page-loader-on');
+        renderPageLoaderPercent(Math.max(readStoredLoaderPercent(), 72));
+        startPageLoaderCreep(96);
+    }
+
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) {
+            hidePageLoader();
+        }
     });
 
     window.addEventListener('pagehide', () => {
         window.clearTimeout(pageLoaderWatchdog);
         pageLoaderWatchdog = 0;
+        stopPageLoaderCreep();
+        try {
+            sessionStorage.setItem(PAGE_LOADER_PCT_KEY, String(Math.max(pageLoaderPercent, 72)));
+        } catch (e) {
+            // ignore
+        }
     });
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', hidePageLoader);
+    if (document.readyState === 'complete') {
+        if (loaderWasRequested() || document.documentElement.classList.contains('page-loader-on')) {
+            finishPageLoader();
+        } else {
+            hidePageLoader();
+        }
     } else {
-        hidePageLoader();
+        window.addEventListener('load', () => {
+            if (loaderWasRequested() || document.documentElement.classList.contains('page-loader-on')) {
+                finishPageLoader();
+            } else {
+                hidePageLoader();
+            }
+        });
     }
 
     const generatePasswordValue = (length = 8) => {
@@ -4110,6 +4221,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 item.classList.toggle('is-active', isStudents);
             });
         }
+    }
+
+    const adminInfoPage = document.querySelector('[data-admin-info]');
+    if (adminInfoPage) {
+        const allowedInfoSections = ['organization', 'period', 'grading', 'specialties', 'groups', 'attestation-forms', 'attendance-reasons'];
+        const applyInfoSection = () => {
+            const hash = (location.hash || '').replace('#', '');
+            const fallback = adminInfoPage.getAttribute('data-default-section') || 'organization';
+            const section = allowedInfoSections.indexOf(hash) !== -1 ? hash : fallback;
+            document.documentElement.setAttribute('data-info-section', section);
+            document.querySelectorAll('[data-info-nav]').forEach((link) => {
+                link.classList.toggle('is-active', link.getAttribute('data-info-nav') === section);
+            });
+            window.scrollTo(0, 0);
+        };
+        applyInfoSection();
+        window.addEventListener('hashchange', applyInfoSection);
     }
 
     const groupSheet = document.querySelector('[data-group-sheet]');

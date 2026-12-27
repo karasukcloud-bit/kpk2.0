@@ -111,19 +111,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $successMessage = 'Изменения сохранены.';
             }
             flash_set('success', $successMessage);
-            $redirect = 'info.php';
-            if (in_array($action, ['add_attendance_reason', 'update_attendance_reason', 'delete_attendance_reason'], true)) {
-                $redirect .= '#attendance-reasons';
-            } elseif (in_array($action, ['add_attestation_form', 'update_attestation_form', 'delete_attestation_form'], true)) {
-                $redirect .= '#attestation-forms';
-            } elseif ($action === 'add_group') {
-                $redirect .= '#groups';
-            } elseif ($action === 'add_specialty') {
-                $redirect .= '#specialties';
-            } elseif (in_array($action, ['save_gradebook_period', 'extend_academic_years'], true)) {
-                $redirect .= '#period';
-            }
-            header('Location: ' . $redirect);
+            $redirectSection = match ($action) {
+                'save_organization' => 'organization',
+                'save_gradebook_period', 'extend_academic_years' => 'period',
+                'save_grading_config' => 'grading',
+                'add_specialty' => 'specialties',
+                'add_group' => 'groups',
+                'add_attestation_form', 'update_attestation_form', 'delete_attestation_form' => 'attestation-forms',
+                'add_attendance_reason', 'update_attendance_reason', 'delete_attendance_reason' => 'attendance-reasons',
+                default => 'organization',
+            };
+            header('Location: info.php#' . $redirectSection);
             exit;
         }
 
@@ -176,6 +174,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
     ];
 }
 
+$adminInfoSection = match (true) {
+    $editSection === 'period' => 'period',
+    $editSection === 'grading' => 'grading',
+    $editSection === 'organization' => 'organization',
+    ($_POST['action'] ?? '') === 'add_specialty' => 'specialties',
+    ($_POST['action'] ?? '') === 'add_group' => 'groups',
+    in_array((string) ($_POST['action'] ?? ''), ['add_attestation_form', 'update_attestation_form', 'delete_attestation_form'], true) => 'attestation-forms',
+    in_array((string) ($_POST['action'] ?? ''), ['add_attendance_reason', 'update_attendance_reason', 'delete_attendance_reason'], true) => 'attendance-reasons',
+    default => 'organization',
+};
+
 $pageTitle = 'Информация — Администрирование';
 $showHeader = true;
 $basePath = '../';
@@ -193,7 +202,7 @@ $gradingSystemLabel = $gradingConfig['system'] === 'brs'
     : 'Традиционная 5-балльная (средний балл)';
 ?>
 
-<div class="dashboard dashboard--wide">
+<div class="dashboard dashboard--wide admin-info-page" data-admin-info data-default-section="<?= e($adminInfoSection) ?>">
     <section class="panel">
         <div class="panel__header">
             <div>
@@ -213,7 +222,7 @@ $gradingSystemLabel = $gradingConfig['system'] === 'brs'
         <div class="alert alert--error"><?= e($error) ?></div>
     <?php endif; ?>
 
-    <section class="panel" data-settings-block="organization">
+    <section class="panel admin-info-block" data-settings-block="organization" data-info-section="organization" id="organization">
         <h2>Образовательная организация</h2>
 
         <div data-settings-view<?= $editSection === 'organization' ? ' hidden' : '' ?>>
@@ -282,7 +291,7 @@ $gradingSystemLabel = $gradingConfig['system'] === 'brs'
         </div>
     </section>
 
-    <section class="panel" data-settings-block="period" id="period">
+    <section class="panel admin-info-block" data-settings-block="period" data-info-section="period" id="period">
         <h2>Период электронной ведомости</h2>
         <p class="text-muted">
             Выбранный учебный год и семестр используются в ведомостях группы.
@@ -346,7 +355,7 @@ $gradingSystemLabel = $gradingConfig['system'] === 'brs'
         </div>
     </section>
 
-    <section class="panel" data-settings-block="grading">
+    <section class="panel admin-info-block" data-settings-block="grading" data-info-section="grading" id="grading">
         <h2>Система оценивания</h2>
         <p class="text-muted">
             Система для электронного журнала. После сохранения итоги пересчитываются
@@ -476,7 +485,7 @@ $gradingSystemLabel = $gradingConfig['system'] === 'brs'
         </div>
     </section>
 
-    <section class="panel" id="specialties">
+    <section class="panel admin-info-block" data-info-section="specialties" id="specialties">
         <div class="panel__header panel__header--compact">
             <h2>Специальности</h2>
         </div>
@@ -549,7 +558,7 @@ $gradingSystemLabel = $gradingConfig['system'] === 'brs'
         </form>
     </section>
 
-    <section class="panel" id="groups">
+    <section class="panel admin-info-block" data-info-section="groups" id="groups">
         <div class="panel__header panel__header--compact">
             <h2>Группы</h2>
         </div>
@@ -667,7 +676,7 @@ $gradingSystemLabel = $gradingConfig['system'] === 'brs'
         <?php endif; ?>
     </section>
 
-    <section class="panel" id="attestation-forms">
+    <section class="panel admin-info-block" data-info-section="attestation-forms" id="attestation-forms">
         <div class="panel__header panel__header--compact">
             <h2>Виды промежуточной аттестации (ПА)</h2>
         </div>
@@ -779,7 +788,7 @@ $gradingSystemLabel = $gradingConfig['system'] === 'brs'
         </form>
     </section>
 
-    <section class="panel" id="attendance-reasons">
+    <section class="panel admin-info-block" data-info-section="attendance-reasons" id="attendance-reasons">
         <div class="panel__header panel__header--compact">
             <h2>Причины пропусков</h2>
         </div>

@@ -11,6 +11,22 @@ declare(strict_types=1);
  *   sections:list<array{title:string, items:list<array{tab:string, href:string, icon:string, label:string}>}>
  * }|null
  */
+/**
+ * @return list<array{id:string,label:string,icon:string}>
+ */
+function admin_info_sections(): array
+{
+    return [
+        ['id' => 'organization', 'label' => 'Организация', 'icon' => 'report'],
+        ['id' => 'period', 'label' => 'Период ведомости', 'icon' => 'attendance'],
+        ['id' => 'grading', 'label' => 'Оценивание', 'icon' => 'grades'],
+        ['id' => 'specialties', 'label' => 'Специальности', 'icon' => 'grades'],
+        ['id' => 'groups', 'label' => 'Группы', 'icon' => 'group'],
+        ['id' => 'attestation-forms', 'label' => 'Виды ПА', 'icon' => 'sanctions'],
+        ['id' => 'attendance-reasons', 'label' => 'Причины пропусков', 'icon' => 'attendance'],
+    ];
+}
+
 function build_app_shell(string $role, string $tab, string $appBase, int $curatorGroupId = 0): ?array
 {
     $manualBrs = is_file(__DIR__ . '/../modules/manual_brs/bootstrap.php');
@@ -68,7 +84,21 @@ function build_app_shell(string $role, string $tab, string $appBase, int $curato
         $base = $appBase . 'admin/';
         $items = [
             ['tab' => 'teachers', 'href' => $base . 'teachers.php', 'icon' => 'group', 'label' => 'Преподаватели'],
-            ['tab' => 'info', 'href' => $base . 'info.php', 'icon' => 'report', 'label' => 'Инфо'],
+            [
+                'tab' => 'info',
+                'href' => $base . 'info.php#organization',
+                'icon' => 'report',
+                'label' => 'Инфо',
+                'children' => array_map(
+                    static fn (array $section): array => [
+                        'id' => $section['id'],
+                        'href' => $base . 'info.php#' . $section['id'],
+                        'icon' => $section['icon'],
+                        'label' => $section['label'],
+                    ],
+                    admin_info_sections()
+                ),
+            ],
             ['tab' => 'students', 'href' => $base . 'students.php', 'icon' => 'student', 'label' => 'Студенты'],
             ['tab' => 'activities', 'href' => $base . 'activities.php', 'icon' => 'activities', 'label' => 'Занятость'],
             ['tab' => 'backup_merge', 'href' => $base . 'backup_merge.php', 'icon' => 'archive', 'label' => 'Снимок БД'],

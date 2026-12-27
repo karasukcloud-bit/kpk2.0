@@ -1378,12 +1378,10 @@ function build_characteristic_preview_html(array $data): string
 /**
  * @param array<string, string> $data
  */
-function build_characteristic_docx(array $data): string
+function characteristic_docx_body_xml(array $data): string
 {
     $body = '';
-    $blocks = build_characteristic_blocks($data);
-
-    foreach ($blocks as $block) {
+    foreach (build_characteristic_blocks($data) as $block) {
         if (($block['type'] ?? '') === 'signature' || ($block['type'] ?? '') === 'acquainted') {
             $body .= characteristic_word_signature_row(
                 (string) ($block['left'] ?? ''),
@@ -1410,6 +1408,33 @@ function build_characteristic_docx(array $data): string
         );
     }
 
+    return $body;
+}
+
+function build_characteristic_docx(array $data): string
+{
+    return characteristic_pack_docx(characteristic_docx_body_xml($data));
+}
+
+/**
+ * @param list<array<string, string>> $items
+ */
+function build_characteristics_docx(array $items): string
+{
+    $body = '';
+    $last = count($items) - 1;
+    foreach ($items as $index => $data) {
+        $body .= characteristic_docx_body_xml($data);
+        if ($index < $last) {
+            $body .= '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+        }
+    }
+
+    return characteristic_pack_docx($body);
+}
+
+function characteristic_pack_docx(string $body): string
+{
     $documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         . '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
         . '<w:body>' . $body
@@ -1473,4 +1498,83 @@ function download_characteristic_docx(array $data): void
     header('Cache-Control: no-store, no-cache, must-revalidate');
     echo $binary;
     exit;
+}
+
+/**
+ * @param list<array<string, string>> $items
+ */
+function download_characteristics_docx(array $items, string $groupNumber): void
+{
+    if ($items === []) {
+        throw new RuntimeException('Нет сохранённых характеристик.');
+    }
+    $safeGroup = preg_replace('/[^\w\-а-яА-ЯёЁ]+/u', '_', $groupNumber) ?: 'group';
+    $filename = 'harakteristiki_' . $safeGroup . '.docx';
+    $binary = build_characteristics_docx($items);
+
+    header('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Content-Length: ' . strlen($binary));
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+    echo $binary;
+    exit;
+}
+
+/**
+ * @param list<int> $studentIds
+ * @return array<int, array{updated_at:string, payload:array<string, string>}>
+ */
+function get_saved_characteristics_map(array $studentIds): array
+{
+    ensure_student_characteristics_schema();
+    $studentIds = array_values(array_filter(array_map('intval', $studentIds), static fn (int $id): bool => $id > 0));
+    if ($studentIds === []) {
+        return [];
+    }
+
+    $placeholders = implode(',', array_fill(0, count($studentIds), '?'));
+    $stmt = db()->prepare(
+        "SELECT student_id, payload_json, updated_at
+         FROM student_characteristics
+         WHERE student_id IN ($placeholders)"
+    );
+    $stmt->execute($studentIds);
+    $map = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $decoded = json_decode((string) ($row['payload_json'] ?? ''), true);
+        if (!is_array($decoded)) {
+            continue;
+        }
+        $payload = [];
+        foreach ($decoded as $key => $value) {
+            if (is_string($key) && (is_scalar($value) || $value === null)) {
+                $payload[$key] = trim((string) $value);
+            }
+        }
+        $map[(int) $row['student_id']] = [
+            'updated_at' => (string) ($row['updated_at'] ?? ''),
+            'payload' => $payload,
+        ];
+    }
+
+    return $map;
+}
+
+function characteristic_data_for_student(array $student, array $group, ?array $user = null): array
+{
+    $defaults = characteristic_default_data($student, $group, $user);
+    $saved = get_student_characteristic_payload((int) ($student['id'] ?? 0));
+
+    return characteristic_apply_saved_payload($defaults, $saved);
+}
+
+function characteristic_preview_excerpt(array $data, int $limit = 180): string
+{
+    $text = trim(preg_replace('/\s+/u', ' ', build_characteristic_text($data)) ?? '');
+    $text = preg_replace('/^Характеристика\s+/u', '', $text) ?? $text;
+    if (mb_strlen($text) <= $limit) {
+        return $text;
+    }
+
+    return rtrim(mb_substr($text, 0, $limit - 1)) . '…';
 }

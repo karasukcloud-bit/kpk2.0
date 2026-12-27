@@ -130,6 +130,25 @@ if (function_exists('is_logged_in') && is_logged_in()) {
                 <?= $appSidebarIcon((string) ($item['icon'] ?? 'grades')) ?>
                 <span class="curator-sidebar__label"><?= e($itemLabel) ?></span>
             </a>
+            <?php if ($itemTab === $currentTab && !empty($item['children']) && is_array($item['children'])): ?>
+            <div class="curator-sidebar__sub">
+                <?php foreach ($item['children'] as $child): ?>
+                <?php
+                $childId = (string) ($child['id'] ?? '');
+                $childLabel = (string) ($child['label'] ?? '');
+                ?>
+                <a
+                    href="<?= e((string) ($child['href'] ?? '#')) ?>"
+                    class="curator-sidebar__link curator-sidebar__link--sub"
+                    title="<?= e($childLabel) ?>"
+                    data-info-nav="<?= e($childId) ?>"
+                >
+                    <?= $appSidebarIcon((string) ($child['icon'] ?? 'grades')) ?>
+                    <span class="curator-sidebar__label"><?= e($childLabel) ?></span>
+                </a>
+                <?php endforeach; ?>
+            </div>
+            <?php endif; ?>
             <?php endforeach; ?>
         </div>
         <?php endforeach; ?>

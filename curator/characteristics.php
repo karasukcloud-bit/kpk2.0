@@ -17,6 +17,36 @@ $students = $group ? get_students_by_group($groupId) : [];
 $error = flash_get('error') ?: $ctx['error'];
 $success = flash_get('success');
 $user = current_user();
+$savedMap = $students !== []
+    ? get_saved_characteristics_map(array_map(static fn (array $row): int => (int) $row['id'], $students))
+    : [];
+
+if ($group !== null && isset($_GET['download_all'])) {
+    $items = [];
+    foreach ($students as $row) {
+        $sid = (int) $row['id'];
+        if (!isset($savedMap[$sid])) {
+            continue;
+        }
+        try {
+            $items[] = characteristic_data_for_student($row, $group, $user ?: null);
+        } catch (Throwable $e) {
+            // пропускаем студента, если данные не собрались
+        }
+    }
+    if ($items === []) {
+        flash_set('error', 'Нет сохранённых характеристик для выгрузки.');
+        header('Location: characteristics.php?group_id=' . $groupId);
+        exit;
+    }
+    try {
+        download_characteristics_docx($items, (string) $group['number']);
+    } catch (Throwable $e) {
+        flash_set('error', 'Не удалось сформировать файл Word.');
+        header('Location: characteristics.php?group_id=' . $groupId);
+        exit;
+    }
+}
 
 $studentId = isset($_GET['student_id']) ? (int) $_GET['student_id'] : 0;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -48,6 +78,7 @@ $preview = '';
 $previewHtml = '';
 $gender = null;
 $hasSavedCharacteristic = false;
+$viewMode = false;
 
 if ($student !== null && $group !== null) {
     try {
@@ -113,6 +144,16 @@ if ($student !== null && $group !== null) {
             $data = $defaults;
             $preview = build_characteristic_text($data);
             $previewHtml = build_characteristic_preview_html($data);
+        }
+        $viewMode = $hasSavedCharacteristic
+            && $_SERVER['REQUEST_METHOD'] !== 'POST'
+            && !isset($_GET['edit']);
+        if (isset($_GET['download']) && $data !== null) {
+            try {
+                download_characteristic_docx($data);
+            } catch (Throwable $e) {
+                $error = 'Не удалось сформировать файл Word.';
+            }
         }
     } catch (Throwable $e) {
         if ($isPreviewAjax) {
@@ -240,26 +281,158 @@ $fieldArea = static function (string $name, string $label, array $data, int $row
             <p class="text-muted">В группе нет студентов.</p>
         </section>
     <?php else: ?>
-        <section class="panel no-print">
-            <form method="get" class="form form--filter">
-                <input type="hidden" name="group_id" value="<?= (int) $groupId ?>">
-                <div class="form__row form__row--filter">
-                    <div class="form__group">
-                        <label for="student_id_select">Студент</label>
-                        <select id="student_id_select" name="student_id" onchange="this.form.submit()">
-                            <option value="">— Выберите студента —</option>
-                            <?php foreach ($students as $item): ?>
-                            <option value="<?= (int) $item['id'] ?>"<?= (int) $item['id'] === $studentId ? ' selected' : '' ?>>
-                                <?= e($item['full_name']) ?>
-                            </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
+        <?php
+        $savedCount = count($savedMap);
+        $studentIndex = -1;
+        foreach ($students as $i => $item) {
+            if ((int) $item['id'] === $studentId) {
+                $studentIndex = $i;
+                break;
+            }
+        }
+        $prevStudent = $studentIndex > 0 ? $students[$studentIndex - 1] : null;
+        $nextStudent = ($studentIndex >= 0 && $studentIndex < count($students) - 1) ? $students[$studentIndex + 1] : null;
+        ?>
+        <section class="panel no-print characteristic-toolbar">
+            <div class="characteristic-toolbar__row">
+                <div>
+                    <strong>Сохранено: <?= (int) $savedCount ?> из <?= count($students) ?></strong>
+                    <p class="text-muted" style="margin:0.25rem 0 0">Откройте студента из списка. Сохранённая характеристика показывается сразу.</p>
                 </div>
-            </form>
+                <div class="characteristic-toolbar__actions">
+                    <?php if ($studentId > 0): ?>
+                        <a class="btn btn--ghost" href="characteristics.php?group_id=<?= (int) $groupId ?>">К списку</a>
+                    <?php endif; ?>
+                    <?php if ($savedCount > 0): ?>
+                        <a class="btn btn--primary characteristic-action-btn" href="characteristics.php?group_id=<?= (int) $groupId ?>&download_all=1" data-no-loader>
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+                            Скачать все в Word
+                        </a>
+                    <?php endif; ?>
+                </div>
+            </div>
         </section>
 
-        <?php if ($student !== null && $data !== null): ?>
+        <?php if ($student === null): ?>
+        <section class="panel no-print">
+            <div class="form__group">
+                <label for="characteristic-student-filter">Поиск студента</label>
+                <input type="search" id="characteristic-student-filter" placeholder="Фамилия или имя" autocomplete="off">
+            </div>
+            <div class="table-wrap">
+                <table class="table characteristic-student-table">
+                    <thead>
+                        <tr>
+                            <th>№</th>
+                            <th>Студент</th>
+                            <th>Статус</th>
+                            <th>Сохранена</th>
+                            <th>Фрагмент</th>
+                            <th class="table__actions-col">Действия</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($students as $index => $item): ?>
+                        <?php
+                        $sid = (int) $item['id'];
+                        $saved = $savedMap[$sid] ?? null;
+                        $excerpt = '';
+                        if ($saved !== null) {
+                            try {
+                                $excerpt = characteristic_preview_excerpt(
+                                    characteristic_apply_saved_payload(
+                                        characteristic_default_data($item, $group, $user ?: null),
+                                        $saved['payload']
+                                    )
+                                );
+                            } catch (Throwable $e) {
+                                $excerpt = '';
+                            }
+                        }
+                        $openHref = 'characteristics.php?group_id=' . (int) $groupId . '&student_id=' . $sid;
+                        ?>
+                        <tr data-student-name="<?= e(mb_strtolower((string) $item['full_name'])) ?>">
+                            <td><?= $index + 1 ?></td>
+                            <td>
+                                <a href="<?= e($openHref) ?>"><?= e((string) $item['full_name']) ?></a>
+                            </td>
+                            <td>
+                                <?php if ($saved !== null): ?>
+                                    <span class="characteristic-status characteristic-status--saved">Сохранена</span>
+                                <?php else: ?>
+                                    <span class="characteristic-status">Не сохранена</span>
+                                <?php endif; ?>
+                            </td>
+                            <td><?= $saved !== null ? e(date('d.m.Y H:i', strtotime((string) $saved['updated_at']))) : '—' ?></td>
+                            <td class="characteristic-excerpt"><?= $excerpt !== '' ? e($excerpt) : '—' ?></td>
+                            <td class="table__actions-col">
+                                <div class="table-actions characteristic-row-actions">
+                                    <a class="btn btn--primary btn--sm characteristic-action-btn" href="<?= e($openHref) ?>">
+                                        <?php if ($saved !== null): ?>
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                                        Открыть
+                                        <?php else: ?>
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15h6"/></svg>
+                                        Составить
+                                        <?php endif; ?>
+                                    </a>
+                                    <?php if ($saved !== null): ?>
+                                    <a class="btn btn--ghost btn--sm characteristic-action-btn" href="<?= e($openHref) ?>&edit=1">
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                                        Изменить
+                                    </a>
+                                    <?php endif; ?>
+                                </div>
+                            </td>
+                        </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <?php else: ?>
+        <section class="panel no-print characteristic-switcher">
+            <div class="characteristic-switcher__nav">
+                <?php if ($prevStudent): ?>
+                    <a href="characteristics.php?group_id=<?= (int) $groupId ?>&student_id=<?= (int) $prevStudent['id'] ?>">← <?= e(person_last_first_name((string) $prevStudent['full_name'])) ?></a>
+                <?php else: ?>
+                    <span></span>
+                <?php endif; ?>
+                <strong><?= e((string) $student['full_name']) ?></strong>
+                <?php if ($nextStudent): ?>
+                    <a href="characteristics.php?group_id=<?= (int) $groupId ?>&student_id=<?= (int) $nextStudent['id'] ?>"><?= e(person_last_first_name((string) $nextStudent['full_name'])) ?> →</a>
+                <?php endif; ?>
+            </div>
+            <div class="characteristic-switcher__list">
+                <?php foreach ($students as $item): ?>
+                <?php $sid = (int) $item['id']; ?>
+                <a class="characteristic-switcher__item<?= $sid === $studentId ? ' is-active' : '' ?><?= isset($savedMap[$sid]) ? ' is-saved' : '' ?>"
+                   href="characteristics.php?group_id=<?= (int) $groupId ?>&student_id=<?= $sid ?>">
+                    <?= e(person_last_first_name((string) $item['full_name'])) ?>
+                </a>
+                <?php endforeach; ?>
+            </div>
+        </section>
+        <?php endif; ?>
+
+        <?php if ($student !== null && $data !== null && $viewMode): ?>
+        <section class="panel characteristic-preview-panel">
+            <div class="characteristic-toolbar__row no-print">
+                <h2>Сохранённая характеристика</h2>
+                <div class="characteristic-toolbar__actions">
+                    <a class="btn btn--primary characteristic-action-btn" href="characteristics.php?group_id=<?= (int) $groupId ?>&student_id=<?= (int) $studentId ?>&edit=1">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                        Изменить
+                    </a>
+                    <a class="btn btn--ghost characteristic-action-btn" href="characteristics.php?group_id=<?= (int) $groupId ?>&student_id=<?= (int) $studentId ?>&download=1" data-no-loader>
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+                        Скачать Word
+                    </a>
+                </div>
+            </div>
+            <div class="characteristic-preview"><?= $previewHtml ?></div>
+        </section>
+        <?php elseif ($student !== null && $data !== null): ?>
         <form method="post" class="characteristic-form" id="characteristic-form">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="student_id" value="<?= (int) $studentId ?>">
@@ -403,9 +576,18 @@ $fieldArea = static function (string $name, string $label, array $data, int $row
                 </div>
 
                 <div class="form__actions" style="margin-top:1rem">
-                    <button type="submit" name="action" value="save" class="btn btn--primary">Сохранить</button>
-                    <button type="button" class="btn btn--ghost" data-print-characteristic>Печать</button>
-                    <button type="submit" name="action" value="download" class="btn btn--ghost" data-no-loader>Скачать Word</button>
+                    <button type="submit" name="action" value="save" class="btn btn--primary characteristic-action-btn">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
+                        Сохранить
+                    </button>
+                    <button type="button" class="btn btn--ghost characteristic-action-btn" data-print-characteristic>
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                        Печать
+                    </button>
+                    <button type="submit" name="action" value="download" class="btn btn--ghost characteristic-action-btn" data-no-loader>
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+                        Скачать Word
+                    </button>
                 </div>
                 <?php if ($hasSavedCharacteristic): ?>
                 <p class="text-muted" style="margin-top:0.75rem">Загружена сохранённая характеристика студента.</p>
@@ -422,6 +604,20 @@ $fieldArea = static function (string $name, string $label, array $data, int $row
     <?php endif; ?>
 </div>
 
+<script>
+(function () {
+    const filter = document.getElementById('characteristic-student-filter');
+    if (filter) {
+        filter.addEventListener('input', () => {
+            const query = filter.value.trim().toLowerCase();
+            document.querySelectorAll('[data-student-name]').forEach((row) => {
+                const name = row.getAttribute('data-student-name') || '';
+                row.hidden = query !== '' && !name.includes(query);
+            });
+        });
+    }
+})();
+</script>
 <script>
 (function () {
     const form = document.getElementById('characteristic-form');

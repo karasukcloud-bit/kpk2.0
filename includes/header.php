@@ -73,12 +73,15 @@ $showPageLoader = !empty($showPageLoader) || in_array($scriptBase, $heavyPageScr
     <link rel="apple-touch-icon" href="<?= e($basePath) ?>assets/img/apple-touch-icon.png" sizes="180x180">
     <link rel="icon" href="<?= e($basePath) ?>assets/img/icon-192.png" type="image/png" sizes="192x192">
     <link rel="icon" href="<?= e($basePath) ?>assets/img/icon-512.png" type="image/png" sizes="512x512">
-    <link rel="stylesheet" href="<?= e($basePath) ?>assets/css/style.css?v=20261222transfer">
+    <link rel="stylesheet" href="<?= e($basePath) ?>assets/css/style.css?v=20261227loaderpct">
     <style>
-        .page-loader{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1rem;background:rgba(247,248,252,.88);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .15s ease,visibility .15s ease}
+        .page-loader{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:.85rem;background:#f7f8fc;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .15s ease,visibility .15s ease}
         html.page-loader-on .page-loader{opacity:1;visibility:visible;pointer-events:auto}
         html.page-loader-on,html.page-loader-on body{cursor:progress}
         .page-loader__spinner{width:2.4rem;height:2.4rem;border:3px solid #dbe3f0;border-top-color:#2563eb;border-radius:50%;animation:page-loader-spin .7s linear infinite}
+        .page-loader__percent{margin:0;font:700 1.35rem/1 system-ui,sans-serif;color:#1e3a8a}
+        .page-loader__bar{width:min(16rem,70vw);height:.45rem;border-radius:999px;background:#dbe3f0;overflow:hidden}
+        .page-loader__bar>span{display:block;height:100%;width:0;background:#2563eb;border-radius:inherit;transition:width .18s ease}
         .page-loader__text{margin:0;font:600 .95rem/1.3 system-ui,sans-serif;color:#334155}
         @keyframes page-loader-spin{to{transform:rotate(360deg)}}
     </style>
@@ -101,14 +104,38 @@ $showPageLoader = !empty($showPageLoader) || in_array($scriptBase, $heavyPageScr
             }
         } catch (e) {}
         <?php endif; ?>
+        <?php if (($currentAdminTab ?? '') === 'info'): ?>
+        (function () {
+            var allowed = {organization:1,period:1,grading:1,specialties:1,groups:1,'attestation-forms':1,'attendance-reasons':1};
+            var hash = (location.hash || '').replace('#', '');
+            var fallback = <?= json_encode($adminInfoSection ?? 'organization', JSON_UNESCAPED_UNICODE) ?>;
+            document.documentElement.setAttribute('data-info-section', allowed[hash] ? hash : fallback);
+        })();
+        <?php endif; ?>
     })();
     </script>
 </head>
 <body<?= !empty($useAppShell) ? ' class="body--curator-shell body--app-shell"' : '' ?><?= !empty($showPageLoader) ? ' data-page-loader-auto' : '' ?>>
-    <div class="page-loader" id="pageLoader" role="status" aria-live="polite" aria-busy="true">
+    <div class="page-loader" id="pageLoader" role="progressbar" aria-live="polite" aria-busy="true" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div class="page-loader__spinner" aria-hidden="true"></div>
+        <p class="page-loader__percent" data-page-loader-percent>0%</p>
+        <div class="page-loader__bar" aria-hidden="true"><span data-page-loader-bar></span></div>
         <p class="page-loader__text" data-page-loader-text>Загрузка…</p>
     </div>
+    <script>
+    (function () {
+        if (!document.documentElement.classList.contains('page-loader-on')) return;
+        var pct = 8;
+        try { pct = Math.max(pct, Number(sessionStorage.getItem('kpk_page_loader_pct') || '0') || 0); } catch (e) {}
+        pct = Math.max(0, Math.min(99, Math.round(pct)));
+        var label = document.querySelector('[data-page-loader-percent]');
+        var bar = document.querySelector('[data-page-loader-bar]');
+        var loader = document.getElementById('pageLoader');
+        if (label) label.textContent = pct + '%';
+        if (bar) bar.style.width = pct + '%';
+        if (loader) loader.setAttribute('aria-valuenow', String(pct));
+    })();
+    </script>
     <div class="page<?= !empty($useAppShell) ? ' page--curator-shell' : '' ?>">
         <?php if (!empty($useAppShell)): ?>
         <div class="curator-shell" id="curatorShell">
