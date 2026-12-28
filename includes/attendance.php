@@ -685,6 +685,82 @@ function fetch_group_attendance_student_totals(
     return $result;
 }
 
+function attendance_semester_for_month(string $month): string
+{
+    $normalized = normalize_attendance_month($month);
+    $monthNumber = $normalized !== null ? (int) substr($normalized, 5, 2) : (int) date('n');
+
+    return ($monthNumber >= 2 && $monthNumber <= 8) ? '2' : '1';
+}
+
+function fetch_group_attendance_semester_student_stats(
+    int $groupId,
+    string $academicYear,
+    string $semester
+): array {
+    $bounds = get_attendance_semester_bounds($academicYear, $semester);
+    if ($bounds === null || $groupId <= 0) {
+        return [];
+    }
+
+    $stmt = db()->prepare(
+        'SELECT ae.student_id,
+                SUM(CASE WHEN (ae.excused_lessons + ae.unexcused_lessons) > 0 THEN 1 ELSE 0 END) AS missed_days,
+                SUM(CASE WHEN ae.excused_lessons > 0 AND ae.unexcused_lessons = 0 THEN 1 ELSE 0 END) AS excused_days,
+                COALESCE(SUM(ae.excused_lessons + ae.unexcused_lessons), 0) AS missed_lessons,
+                COALESCE(SUM(ae.excused_lessons), 0) AS excused_lessons
+         FROM attendance_entries ae
+         INNER JOIN attendance_days ad ON ad.id = ae.attendance_day_id
+         WHERE ad.group_id = ? AND ad.academic_year = ?
+           AND ad.attendance_date BETWEEN ? AND ?
+           AND ae.student_id IS NOT NULL
+         GROUP BY ae.student_id'
+    );
+    $stmt->execute([$groupId, $academicYear, $bounds[0], $bounds[1]]);
+
+    $result = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $result[(int) $row['student_id']] = [
+            'missed_days' => (int) $row['missed_days'],
+            'excused_days' => (int) $row['excused_days'],
+            'missed_lessons' => (int) $row['missed_lessons'],
+            'excused_lessons' => (int) $row['excused_lessons'],
+        ];
+    }
+
+    return $result;
+}
+
+function build_group_semester_attendance_rows(
+    array $students,
+    int $groupId,
+    string $academicYear,
+    string $semester
+): array {
+    $stats = fetch_group_attendance_semester_student_stats($groupId, $academicYear, $semester);
+    $rows = [];
+
+    foreach ($students as $student) {
+        $studentId = (int) $student['id'];
+        $item = $stats[$studentId] ?? [
+            'missed_days' => 0,
+            'excused_days' => 0,
+            'missed_lessons' => 0,
+            'excused_lessons' => 0,
+        ];
+        $rows[] = [
+            'id' => $studentId,
+            'name' => person_last_first_name((string) $student['full_name']),
+            'missed_days' => (int) $item['missed_days'],
+            'excused_days' => (int) $item['excused_days'],
+            'missed_lessons' => (int) $item['missed_lessons'],
+            'excused_lessons' => (int) $item['excused_lessons'],
+        ];
+    }
+
+    return $rows;
+}
+
 function build_educator_group_attendance_row(
     int $groupId,
     string $groupNumber,

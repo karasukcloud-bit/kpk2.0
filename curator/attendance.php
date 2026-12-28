@@ -127,6 +127,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $group !== null) {
 $journal = $group ? get_attendance_journal($groupId, $year, $month) : ['days' => [], 'entries' => []];
 $monthTotals = $group ? build_attendance_month_totals($students, $journal) : [];
 $monthSummary = $group ? build_attendance_month_summary($students, $monthTotals) : null;
+$semester = attendance_semester_for_month($month);
+$semesterRows = ($group && $students !== [])
+    ? build_group_semester_attendance_rows($students, $groupId, $year, $semester)
+    : [];
+$semesterBounds = get_attendance_semester_bounds($year, $semester);
 $success = flash_get('success');
 $defaultFormDate = max($monthStart, min(date('Y-m-d'), $monthEnd));
 
@@ -359,6 +364,44 @@ require __DIR__ . '/../includes/header.php';
                 require __DIR__ . '/../includes/attendance/group_journal_display.php';
                 ?>
             </div>
+
+            <section class="attendance-semester curator-no-print">
+                <h2>Посещаемость за <?= e(semester_label($semester)) ?></h2>
+                <p class="text-muted">
+                    Учебный год <?= e($year) ?>
+                    <?php if (is_array($semesterBounds)): ?>
+                    · <?= e(format_attendance_date($semesterBounds[0])) ?> — <?= e(format_attendance_date($semesterBounds[1])) ?>
+                    <?php endif; ?>
+                </p>
+                <div class="table-wrap">
+                    <table class="table attendance-semester-table">
+                        <thead>
+                            <tr>
+                                <th>Студент</th>
+                                <th>Пропущено дней</th>
+                                <th>Из них по уважительной причине</th>
+                                <th>Пропущено уроков</th>
+                                <th>Из них по уважительной причине</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($semesterRows as $row): ?>
+                            <tr>
+                                <td><?= e($row['name']) ?></td>
+                                <td><?= (int) $row['missed_days'] ?></td>
+                                <td><?= (int) $row['excused_days'] ?></td>
+                                <td><?= (int) $row['missed_lessons'] ?></td>
+                                <td><?= (int) $row['excused_lessons'] ?></td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="text-muted attendance-semester__hint">
+                    День считается пропущенным, если в этот день есть хотя бы один пропущенный урок.
+                    День относится к уважительным, если все пропуски этого дня уважительные.
+                </p>
+            </section>
         <?php endif; ?>
     </section>
 </div>
