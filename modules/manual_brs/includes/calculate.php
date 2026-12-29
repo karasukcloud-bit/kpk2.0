@@ -608,9 +608,16 @@ function manual_brs_grade_from_semester_marks(string $raw): ?int
     return max(2, min(5, $grade));
 }
 
-/** Если в поле есть отметки — подменить итог семестра. */
+/** Если в поле есть отметки — подменить итог семестра. Рассчитанная 2 не повышается. */
 function manual_brs_apply_semester_marks(array $sem, ?string $raw, bool $isPass = false): array
 {
+    $baseGrade = isset($sem['grade']) && $sem['grade'] !== null && $sem['grade'] !== ''
+        ? (int) $sem['grade']
+        : null;
+    if ($baseGrade === 2) {
+        return $sem;
+    }
+
     $grade = manual_brs_grade_from_semester_marks((string) ($raw ?? ''));
     if ($grade === null) {
         return $sem;

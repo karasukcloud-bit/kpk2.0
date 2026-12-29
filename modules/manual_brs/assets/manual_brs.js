@@ -116,6 +116,12 @@
         if (data.grade !== undefined) {
             row.setAttribute('data-grade', data.grade != null ? String(data.grade) : '');
         }
+        if (data.semester_grade !== undefined) {
+            row.setAttribute(
+                'data-semester-grade',
+                data.semester_grade != null && data.semester_grade !== '' ? String(data.semester_grade) : ''
+            );
+        }
         if (semesterCell) {
             if (data.semester_html) {
                 semesterCell.innerHTML = data.semester_html;
@@ -512,8 +518,30 @@
                 : '—';
         }
 
+        const modalTwoNotice = modal.querySelector('[data-manual-brs-modal-two-notice]');
+        const modalTwoText = modal.querySelector('[data-manual-brs-modal-two-text]');
+        const showModalTwo = (currentGrade) => {
+            if (!modalTwoNotice) {
+                return;
+            }
+            const prevTwo = semesterMarks.indexOf(2) !== -1;
+            const currentTwo = currentGrade === 2;
+            modalTwoNotice.hidden = !prevTwo && !currentTwo;
+            if (!modalTwoText || modalTwoNotice.hidden) {
+                return;
+            }
+            if (prevTwo && currentTwo) {
+                modalTwoText.textContent = 'За текущий семестр и в отметках по семестрам вышла 2, поэтому итоговая оценка тоже 2.';
+            } else if (prevTwo) {
+                modalTwoText.textContent = 'В отметках по семестрам есть 2, поэтому итоговая оценка тоже 2.';
+            } else {
+                modalTwoText.textContent = 'За текущий семестр вышла 2, поэтому итоговая оценка тоже 2.';
+            }
+        };
+
         if (!halfPoints.length) {
             totalNode.textContent = semesterOverride !== null ? String(semesterOverride) : '—';
+            showModalTwo(null);
             return semesterOverride !== null
                 ? { points: null, grade: semesterOverride, display: String(semesterOverride) }
                 : null;
@@ -542,11 +570,12 @@
             finalGrade = paPoints < 60 ? 2 : pointsToGrade(finalPoints);
         }
 
-        if (semesterOverride !== null) {
+        if (finalGrade !== 2 && semesterOverride !== null) {
             totalNode.textContent = String(semesterOverride);
         } else {
             totalNode.textContent = formatNum(finalPoints, 1) + ' → ' + finalGrade;
         }
+        showModalTwo(finalGrade);
         return { points: points, grade: periodGrade, display: formatNum(points, 1) + ' → ' + periodGrade };
     }
     runCalculate = calculate;

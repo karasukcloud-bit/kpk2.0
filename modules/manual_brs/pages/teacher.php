@@ -528,7 +528,7 @@ $currentTeacherTab = 'manual_brs';
 require __DIR__ . '/../../../includes/header.php';
 ?>
 
-<link rel="stylesheet" href="<?= e(manual_brs_asset_url('manual_brs.css', $basePath)) ?>?v=20261222print">
+<link rel="stylesheet" href="<?= e(manual_brs_asset_url('manual_brs.css', $basePath)) ?>?v=20261229two">
 
 <div class="dashboard dashboard--wide<?= ($assignment !== null && $sheet !== null) ? ' manual-brs-sheet-print' : '' ?>">
     <section class="panel manual-brs-no-print">
@@ -717,6 +717,7 @@ require __DIR__ . '/../../../includes/header.php';
                                     data-stage1-filled="<?= !empty($row['stage1_filled']) ? '1' : '0' ?>"
                                     data-stage2-filled="<?= !empty($row['stage2_filled']) ? '1' : '0' ?>"
                                     data-semester-display="<?= e($row['semester_display']) ?>"
+                                    data-semester-grade="<?= $row['semester_grade'] !== null ? (int) $row['semester_grade'] : '' ?>"
                                     data-semester-marks="<?= e((string) ($row['semester_marks_input'] ?? '')) ?>"
                                 >
                                     <td><?= $index + 1 ?></td>
@@ -789,6 +790,7 @@ require __DIR__ . '/../../../includes/header.php';
                     Колонка «КН» — временно: оценка за контрольную неделю без формы (баллы = среднее диапазона шкалы).
                     Если поля 1 периода пустые, итог = среднее быстрой КН и баллов 2 периода;
                     если 1 период заполнен формой — среднее баллов 1 и 2 периодов. ПА без изменений.
+                    Если за семестр вышла 2, итоговая оценка тоже 2.
                 </p>
             <?php endif; ?>
         </section>
@@ -912,7 +914,7 @@ require __DIR__ . '/../../../includes/header.php';
                         <input type="text" id="mbrs_semester_marks" name="semester_marks"
                                data-manual-brs-semester-marks
                                placeholder="543" inputmode="numeric" pattern="[2-5]*" autocomplete="off">
-                        <p class="form__hint">Только 2–5. Если поле заполнено, итог семестра = среднее этих отметок (округление до целого). Любая 2 → итог 2. Пустое поле — итог как раньше.</p>
+                        <p class="form__hint">Только 2–5. Если поле заполнено, итог семестра = среднее этих отметок (округление до целого). Любая 2 → итог 2. Если рассчитанный итог семестра уже 2, отметки его не повышают. Пустое поле — итог как раньше.</p>
                         <p class="form__hint">Итог: <strong data-manual-brs-semester-marks-avg>—</strong></p>
                     </div>
 
@@ -923,6 +925,9 @@ require __DIR__ . '/../../../includes/header.php';
                             · контрольных: <strong data-manual-brs-control-avg>—</strong>
                         </div>
                         <div class="text-muted">Занятий в периоде: <span data-manual-brs-lessons-label><?= (int) $sheet['lessons_total'] ?></span></div>
+                        <div class="alert alert--error manual-brs-two-notice" data-manual-brs-modal-two-notice hidden>
+                            <span data-manual-brs-modal-two-text></span>
+                        </div>
                     </div>
 
                     <div class="form__actions">
@@ -958,7 +963,7 @@ require __DIR__ . '/../../../includes/header.php';
             'currentPeriod' => $period,
         ], JSON_UNESCAPED_UNICODE) ?>;
         </script>
-        <script src="<?= e(manual_brs_asset_url('manual_brs.js', $basePath)) ?>?v=20261222print"></script>
+        <script src="<?= e(manual_brs_asset_url('manual_brs.js', $basePath)) ?>?v=20261229twocur"></script>
 
     <?php elseif ($selectedGroup !== null && $selectedParent !== null): ?>
         <section class="panel">
